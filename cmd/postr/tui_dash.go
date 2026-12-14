@@ -343,7 +343,8 @@ func (m *app) dashReach(mw int) string {
 		sort.Slice(keys, func(a, b int) bool { return vals[keys[a]] > vals[keys[b]] })
 		listW := 32
 		mapW := min(72, left-listW-2)
-		world := plot.Map{Values: vals, Log: true}
+		// land in the muted text colour, so the map reads on dark themes
+		world := plot.Map{Values: vals, Log: true, Land: plot.Mute}
 		_, rows := world.Fit(mapW, h, chartMode)
 		g := plot.NewGrid(mapW+2+listW, h)
 		paste(g, world.Draw(mapW, rows, chartMode), 0, 0)
@@ -358,9 +359,7 @@ func (m *app) dashReach(mw int) string {
 		cols = append(cols, lipgloss.NewStyle().Width(g.W+2).Render(m.st.section.Render("Views by country, 28 days")+"\n"+m.draw(g)))
 		left -= g.W + 2
 	}
-	if left >= 36 && len(m.astats.Subs) > 0 {
-		cols = append(cols, m.st.section.Render("Videos that brought subscribers")+"\n"+m.subsList(left, h))
-	}
+
 	return lipgloss.JoinHorizontal(lipgloss.Top, cols...)
 }
 
@@ -398,6 +397,9 @@ func (m *app) fullDashboard(mw int) string {
 	add(m.dashTiles(mw))
 	add(m.dashCharts(mw))
 	add(m.dashReach(mw))
+	if len(m.astats.Subs) > 0 {
+		add(m.st.section.Render("Videos that brought subscribers") + m.st.muted.Render("   all time") + "\n" + m.subsList(min(mw, 100), 10))
+	}
 	add(m.dashActivity(mw))
 	add(m.dashBestTimes())
 	add(m.dashPulse(mw))

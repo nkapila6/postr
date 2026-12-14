@@ -56,7 +56,8 @@ func (m *app) roleColor(r plot.Role) color.Color {
 	case plot.Series6:
 		c = m.st.warnC
 	case plot.Heat1, plot.Heat2, plot.Heat3, plot.Heat4, plot.Heat5:
-		lv := map[plot.Role]float64{plot.Heat1: 0.2, plot.Heat2: 0.4, plot.Heat3: 0.6, plot.Heat4: 0.8, plot.Heat5: 1}[base]
+		// start a third of the way up, or the lowest shade vanishes into the background
+		lv := map[plot.Role]float64{plot.Heat1: 0.35, plot.Heat2: 0.5, plot.Heat3: 0.65, plot.Heat4: 0.8, plot.Heat5: 1}[base]
 		c = blend(m.st.lineC, m.st.accentC, lv)
 	default:
 		c = m.st.mutedC
