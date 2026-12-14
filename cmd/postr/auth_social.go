@@ -16,6 +16,9 @@ import (
 // authLinkedIn logs in and pins the account to one author: you, or one company page.
 // Pages need the Community Management app (--org), whose credentials are separate.
 func authLinkedIn(ctx context.Context, account string, org bool, page string) error {
+	if strings.ContainsAny(account, " /") {
+		return fmt.Errorf("account names are short ids like me or luxtron, not %q", account)
+	}
 	if account == "" {
 		account = "me"
 		if org {
@@ -30,12 +33,28 @@ func authLinkedIn(ctx context.Context, account string, org bool, page string) er
 		id = os.Getenv("POSTR_LINKEDIN_CLIENT_ID")
 		secret = os.Getenv("POSTR_LINKEDIN_CLIENT_SECRET")
 	}
+	if (id == "" || secret == "") && isTTY() {
+		// ask rather than make people export a secret into their shell history;
+		// both end up in the Keychain with the token, so this is a one-time thing
+		fmt.Fprintln(os.Stderr, "From your LinkedIn app's Auth tab:")
+		if id == "" {
+			id = ask("Client ID", "")
+		}
+		if secret == "" {
+			fmt.Fprint(os.Stderr, "Primary Client Secret (hidden): ")
+			stty("-echo")
+			line, _ := stdin.ReadString('\n')
+			stty("echo")
+			fmt.Fprintln(os.Stderr)
+			secret = strings.TrimSpace(line)
+		}
+	}
 	if id == "" || secret == "" {
 		which := "POSTR_LINKEDIN_CLIENT_ID and POSTR_LINKEDIN_CLIENT_SECRET"
 		if org {
 			which = "POSTR_LINKEDIN_ORG_CLIENT_ID and POSTR_LINKEDIN_ORG_CLIENT_SECRET"
 		}
-		return fmt.Errorf("set %s first (from the app's Auth tab)", which)
+		return fmt.Errorf("no client id/secret: run this in a terminal to be asked, or set %s", which)
 	}
 	tok, err := oauth.Login(ctx, linkedin.Provider(org), id, secret)
 	if err != nil {
