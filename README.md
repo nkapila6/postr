@@ -37,11 +37,23 @@ Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The keys for each
 
 | Key | View |
 |---|---|
-| | week strip and every post in one list |
+| | stats on top, then every post in one list |
+| `v` | hide or show the stats |
 | `c` | month calendar, enter on a day shows its posts as picture cards |
 | `L` | lanes: one row per account, one column per day |
 | `H` | activity heatmap for the last 6 months |
+| `B` | best times: weekday by hour, shaded by average views |
 | `C` | comments from every account, enter to reply |
+
+**The stats on Home**
+
+- a tile per account: subscribers or followers, the change over the last week, posts and likes in the last 30 days
+- views over the last 30 days, posts by account (donut), your top YouTube posts
+- a posting pulse: posts sent per day above the line, the likes they got below
+- watch time shows once YouTube is logged in again with the analytics permission (see Logging in)
+- a post's own page has a line chart of its views or likes over time, from the daily snapshots
+
+Charts are drawn with [tuios plot](https://tuios.dev/docs/libraries/plot) in your theme's colours.
 
 **Handy keys**
 
@@ -126,13 +138,15 @@ Tokens go in the macOS Keychain.
 
 | Platform | What you need | Command |
 |---|---|---|
-| YouTube | Google Cloud project with YouTube Data API v3, a *Desktop app* OAuth client saved as `~/.config/postr/client_secret.json`, yourself as test user | `postr auth youtube --account podcast` |
+| YouTube | Google Cloud project with YouTube Data API v3 (and YouTube Analytics API for watch time), a *Desktop app* OAuth client saved as `~/.config/postr/client_secret.json`, yourself as test user | `postr auth youtube --account podcast` |
 | Instagram | Creator or Business account, a Meta Business app with the Instagram product, a token with content publishing | `postr auth instagram --account podcast` |
 | LinkedIn profile | app with *Share on LinkedIn* and *Sign In with OpenID Connect*, redirect `http://localhost:8723/callback`, `POSTR_LINKEDIN_CLIENT_ID` / `_SECRET` | `postr auth linkedin --account me` |
 | LinkedIn page | a second app with the Community Management API (LinkedIn reviews it), `POSTR_LINKEDIN_ORG_*` | `postr auth linkedin --org` |
 
 - Instagram pulls media from a URL. When direct upload can't take a file, postr serves it through a short-lived Cloudflare quick tunnel, so install `cloudflared` (no account needed).
 - LinkedIn logins last 60 days, postr warns before they run out.
+- YouTube logins from before watch time was added don't have the analytics permission. Log in again (Accounts, then the account, then re-login) to get it.
+- Instagram views, reach and saves need `instagram_business_manage_insights` on the token. Without it postr shows likes and comments only.
 - Tag on LinkedIn with `@[Exact Name](urn:li:organization:12345)`.
 
 ## Command line
@@ -158,6 +172,7 @@ postr backup export ~/postr.backup
 | Variable | Does |
 |---|---|
 | `POSTR_THEME` | `default`, `catppuccin`, `gruvbox`, `nord`, `mono` |
+| `POSTR_CHARTS` | `braille` (default), `blocks` or `ascii`, for fonts that draw braille badly |
 | `POSTR_IMAGES` | `kitty`, `blocks` or `off` (kitty and Ghostty get real images) |
 | `POSTR_NOTIFY` | `off` mutes desktop notifications |
 | `POSTR_HOME` | where postr keeps its files, default `~/.config/postr` |

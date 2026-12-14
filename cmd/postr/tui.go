@@ -126,6 +126,7 @@ type app struct {
 	// Home: c flips between the list (with the week strip) and the month
 	homeCal   bool
 	homeLanes bool // L: lanes view, wins over homeCal
+	homeList  bool // v: hide the stats dashboard, just the list
 	lanes     laneState
 	calDay    time.Time
 	weekOff   int
@@ -196,6 +197,8 @@ type app struct {
 	ytVids  map[string][]youtube.Video
 	igMedia map[string][]instagram.Media
 	igQuota map[string][2]int
+	astats  acctStats
+	asked   bool // account stats requested once the post lists are in
 	liRows  map[string][]liRow
 	liNote  map[string]string
 	errs    map[string]error // "platform:account"
@@ -285,6 +288,10 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	model, cmd := m.update(msg)
+	if !m.asked && len(m.ytVids)+len(m.igMedia) > 0 && !m.anyLoading() {
+		m.asked = true
+		cmd = tea.Batch(cmd, m.loadAcctStats())
+	}
 	return model, tea.Batch(cmd, m.wantThumbs())
 }
 
@@ -327,6 +334,9 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.paused, _ = queue.Paused()
 		return m, nil
 
+	case acctStatsMsg:
+		m.astats = acctStats(msg)
+		return m, nil
 	case inboxMsg:
 		m.inbox.items, m.inbox.errs, m.inbox.loading = msg.items, msg.errs, false
 		return m, nil
@@ -532,7 +542,7 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "r":
 		m.flash = "refreshing"
-		return m, tea.Batch(loadHome(m.dir), loadJobs, m.loadTab(true))
+		return m, tea.Batch(loadHome(m.dir), loadJobs, m.loadTab(true), m.loadAcctStats())
 	}
 	switch m.tab {
 	case tabYT:

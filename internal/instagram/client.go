@@ -483,3 +483,69 @@ func (c *Client) Comments(ctx context.Context, mediaID string, n int) ([]Comment
 func (c *Client) Reply(ctx context.Context, commentID, text string) error {
 	return c.do(ctx, http.MethodPost, "/"+commentID+"/replies", url.Values{"message": {text}}, nil)
 }
+
+// Profile is an account's follower and post counts.
+type Profile struct {
+	Followers int64 `json:"followers_count"`
+	Follows   int64 `json:"follows_count"`
+	Media     int64 `json:"media_count"`
+}
+
+func (c *Client) Profile(ctx context.Context) (Profile, error) {
+	var p Profile
+	id := c.userID()
+	if c.unified() {
+		me, err := c.Me(ctx)
+		if err != nil {
+			return p, err
+		}
+		id = me.ID
+	}
+	err := c.do(ctx, http.MethodGet, "/"+id, url.Values{"fields": {"followers_count,follows_count,media_count"}}, &p)
+	return p, err
+}
+
+// Insights are a post's numbers that need the insights permission.
+type Insights struct {
+	Views, Reach, Saved, Shares int64
+}
+
+// ErrNoInsights means the token wasn't given the insights permission.
+var ErrNoInsights = errors.New("views, reach and saves need a token with the insights permission")
+
+func (c *Client) Insights(ctx context.Context, mediaID string) (Insights, error) {
+	var r struct {
+		Data []struct {
+			Name   string `json:"name"`
+			Values []struct {
+				Value int64 `json:"value"`
+			} `json:"values"`
+		} `json:"data"`
+	}
+	err := c.do(ctx, http.MethodGet, "/"+mediaID+"/insights", url.Values{"metric": {"views,reach,saved,shares"}}, &r)
+	var ae *APIError
+	if errors.As(err, &ae) && ae.Code == 10 {
+		return Insights{}, ErrNoInsights
+	}
+	if err != nil {
+		return Insights{}, err
+	}
+	var in Insights
+	for _, d := range r.Data {
+		if len(d.Values) == 0 {
+			continue
+		}
+		v := d.Values[0].Value
+		switch d.Name {
+		case "views":
+			in.Views = v
+		case "reach":
+			in.Reach = v
+		case "saved":
+			in.Saved = v
+		case "shares":
+			in.Shares = v
+		}
+	}
+	return in, nil
+}

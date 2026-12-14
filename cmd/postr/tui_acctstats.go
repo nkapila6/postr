@@ -1,0 +1,132 @@
+package main
+
+// Account-level numbers for the Home dashboard: subscribers and followers,
+// YouTube watch time, and Instagram post insights when the logins allow it.
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/nkapila6/postr/internal/instagram"
+	"github.com/nkapila6/postr/internal/youtube"
+)
+
+type acctStats struct {
+	yt     map[string]youtube.ChannelStats
+	days   map[string][]youtube.Day // YouTube Analytics, last 28 days
+	igProf map[string]instagram.Profile
+	ins    map[string]instagram.Insights // by media id
+	// notes say what's missing and how to get it, at most one per kind
+	noWatch, noInsights bool
+	loaded              bool
+}
+
+type acctStatsMsg acctStats
+
+func (m *app) loadAcctStats() tea.Cmd {
+	ctx := m.ctx
+	media := map[string][]instagram.Media{}
+	for k, v := range m.igMedia {
+		media[k] = v
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+		defer cancel()
+		out := acctStats{yt: map[string]youtube.ChannelStats{}, days: map[string][]youtube.Day{},
+			igProf: map[string]instagram.Profile{}, ins: map[string]instagram.Insights{}, loaded: true}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		var rows []statRow
+		now := time.Now()
+		for _, a := range accounts() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				switch a.platform {
+				case "youtube":
+					c, err := youtube.Open(a.name)
+					if err != nil {
+						return
+					}
+					st, err := c.ChannelStats(ctx)
+					days, derr := c.Analytics(ctx, 28)
+					mu.Lock()
+					defer mu.Unlock()
+					if err == nil {
+						out.yt[a.name] = st
+						rows = append(rows, statRow{At: now, Platform: "followers", Account: a.name, ID: "youtube:" + a.name, Views: st.Views, Likes: st.Subscribers})
+					}
+					if errors.Is(derr, youtube.ErrNoAnalytics) {
+						out.noWatch = true
+					} else if derr == nil {
+						out.days[a.name] = days
+					}
+				case "instagram":
+					c, err := instagram.Open(a.name)
+					if err != nil {
+						return
+					}
+					p, err := c.Profile(ctx)
+					ins := map[string]instagram.Insights{}
+					denied := false
+					for _, x := range media[a.name][:min(12, len(media[a.name]))] {
+						in, ierr := c.Insights(ctx, x.ID)
+						if errors.Is(ierr, instagram.ErrNoInsights) {
+							denied = true
+							break
+						}
+						if ierr == nil {
+							ins[x.ID] = in
+						}
+					}
+					mu.Lock()
+					defer mu.Unlock()
+					if err == nil {
+						out.igProf[a.name] = p
+						rows = append(rows, statRow{At: now, Platform: "followers", Account: a.name, ID: "instagram:" + a.name, Likes: p.Followers})
+					}
+					out.noInsights = out.noInsights || denied
+					for k, v := range ins {
+						out.ins[k] = v
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		recordStats(rows)
+		return acctStatsMsg(out)
+	}
+}
+
+// followerChange is how many followers an account gained over the last week,
+// from the snapshots; ok is false until there's a week-old snapshot.
+func followerChange(key string, now int64) (int64, bool) {
+	rows := statSeries("followers", key)
+	cut := time.Now().AddDate(0, 0, -7)
+	var base *statRow
+	for i := range rows {
+		if rows[i].At.Before(cut) {
+			base = &rows[i]
+		}
+	}
+	if base == nil {
+		if len(rows) > 0 && time.Since(rows[0].At) > 24*time.Hour {
+			return now - rows[0].Likes, true
+		}
+		return 0, false
+	}
+	return now - base.Likes, true
+}
+
+func (m *app) anyLoading() bool {
+	for _, v := range m.loading {
+		if v {
+			return true
+		}
+	}
+	return false
+}

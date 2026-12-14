@@ -23,8 +23,9 @@ var Provider = oauth.Provider{
 	Name:     "youtube",
 	AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
 	TokenURL: "https://oauth2.googleapis.com/token",
-	// force-ssl covers upload, edit, delete, playlists, captions and comments in one consent
-	Scopes: []string{"https://www.googleapis.com/auth/youtube.force-ssl"},
+	// force-ssl covers upload, edit, delete, playlists, captions and comments in one consent;
+	// yt-analytics adds watch time. Logins from before it was added just don't get watch time.
+	Scopes: []string{"https://www.googleapis.com/auth/youtube.force-ssl", "https://www.googleapis.com/auth/yt-analytics.readonly"},
 	PKCE:   true,
 	// offline + consent makes Google hand out a refresh token every time;
 	// select_account lets you pick a Brand Account channel instead of the personal one

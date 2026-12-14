@@ -29,7 +29,10 @@ type videoItem struct{ v youtube.Video }
 func (i videoItem) FilterValue() string { return i.v.Title + " " + i.v.ID }
 
 // videoDelegate draws one row: status badge, length, views, title.
-type videoDelegate struct{ st *styles }
+type videoDelegate struct {
+	st  *styles
+	top int64 // most views in the list, so the bars compare
+}
 
 func (d videoDelegate) Height() int                         { return 1 }
 func (d videoDelegate) Spacing() int                        { return 0 }
@@ -39,11 +42,12 @@ func (d videoDelegate) Render(w io.Writer, m list.Model, index int, it list.Item
 	badge := d.badge(v)
 	views := fmt.Sprintf("%7d", v.Views)
 	title := v.Title
-	room := m.Width() - 32
+	room := m.Width() - 32 - barW - 1
 	if room > 0 && len([]rune(title)) > room {
 		title = string([]rune(title)[:room-1]) + "..."
 	}
-	line := fmt.Sprintf("%s %6s %s  %s", badge, clock(v.Seconds), d.st.muted.Render(views), title)
+	bar := lipgloss.NewStyle().Foreground(d.st.ytC).Render(inlineBar(float64(v.Views), float64(d.top), barW))
+	line := fmt.Sprintf("%s %6s %s %s  %s", badge, clock(v.Seconds), d.st.muted.Render(views), bar, title)
 	if index == m.Index() {
 		fmt.Fprint(w, d.st.selected.Render("> ")+line)
 		return

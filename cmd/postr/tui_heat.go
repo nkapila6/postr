@@ -6,11 +6,11 @@ package main
 import (
 	"fmt"
 	"image/color"
-	"sort"
+	"math"
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
+	"tuios.dev/plot"
 )
 
 const heatWeeks = 26
@@ -23,65 +23,31 @@ func blend(a, b color.Color, t float64) color.Color {
 	return color.RGBA{mix(ar, br), mix(ag, bg), mix(ab, bb), 255}
 }
 
-// heatLevels picks 4 cut points from the non-zero values so a few huge days
-// don't wash everything else out.
-func heatLevels(vals map[string]int) [4]int {
-	var xs []int
-	for _, v := range vals {
-		if v > 0 {
-			xs = append(xs, v)
-		}
-	}
-	sort.Ints(xs)
-	var cut [4]int
-	for i := range cut {
-		if len(xs) > 0 {
-			cut[i] = xs[min(len(xs)-1, len(xs)*i/4)]
-		}
-	}
-	return cut
-}
-
 func (m *app) heatGrid(vals map[string]int) string {
 	end := midnight(time.Now())
 	// columns are Monday-first weeks, the last one holding today
 	start := end.AddDate(0, 0, -((int(end.Weekday())+6)%7)-7*(heatWeeks-1))
-	cut := heatLevels(vals)
-	shade := func(v int) string {
-		if v == 0 {
-			return lipgloss.NewStyle().Foreground(m.st.lineC).Render("·")
-		}
-		lv := 0
-		for i, c := range cut {
-			if v >= c {
-				lv = i
-			}
-		}
-		return lipgloss.NewStyle().Foreground(blend(m.st.lineC, m.st.accentC, 0.35+0.65*float64(lv)/3)).Render("■")
-	}
-	var b strings.Builder
-	head := []rune(strings.Repeat(" ", heatWeeks*2))
-	for w := 0; w < heatWeeks; w++ {
-		d := start.AddDate(0, 0, 7*w)
-		if w == 0 || d.AddDate(0, 0, -7).Month() != d.Month() {
-			copy(head[w*2:], []rune(d.Format("Jan")))
-		}
-	}
-	b.WriteString("     " + m.st.muted.Render(string(head)) + "\n")
-	for wd := 0; wd < 7; wd++ {
-		label := map[int]string{0: "Mon", 2: "Wed", 4: "Fri", 6: "Sun"}[wd]
-		b.WriteString(m.st.muted.Render(fmt.Sprintf("%-4s ", label)))
-		for w := 0; w < heatWeeks; w++ {
+	rows := make([][]float64, 7)
+	cols := make([]string, heatWeeks)
+	for wd := range rows {
+		rows[wd] = make([]float64, heatWeeks)
+		for w := range heatWeeks {
 			d := start.AddDate(0, 0, 7*w+wd)
-			if d.After(end) {
-				b.WriteString("  ")
-				continue
+			cols[w] = start.AddDate(0, 0, 7*w).Format("Jan 02")
+			// no posts shows as blank, so the shades are spread over the days you did post
+			if v := vals[dayKey(d)]; v > 0 && !d.After(end) {
+				rows[wd][w] = float64(v)
+			} else {
+				rows[wd][w] = math.NaN()
 			}
-			b.WriteString(shade(vals[dayKey(d)]) + " ")
 		}
-		b.WriteString("\n")
 	}
-	return b.String()
+	hm := plot.Heatmap{
+		Values:    rows,
+		RowLabels: []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"},
+		ColLabels: cols,
+	}
+	return m.draw(hm.Draw(5+heatWeeks*2, 10, chartMode)) + "\n"
 }
 
 // streaks finds the longest run of days with a post, and the run ending today

@@ -293,7 +293,14 @@ func (m *app) viewHome(mw, mh int) string {
 		return b.String() + m.monthGrid(days, mw, mh-6)
 	}
 	listH := mh - 7
-	if mh >= 22 {
+	if !m.homeList && mh >= 30 {
+		// the dashboard gets what's left after a usable list (about 8 rows)
+		dash, n := m.dashboard(mw, mh-7-14)
+		if n > 0 {
+			b.WriteString(dash + "\n")
+			listH -= n + 1
+		}
+	} else if mh >= 22 {
 		wk := "Next 7 days"
 		if m.weekOff != 0 {
 			wk = midnight(time.Now()).AddDate(0, 0, 7*m.weekOff).Format("Week of Jan 02")
@@ -360,6 +367,14 @@ func (m *app) keyHome(key string) tea.Cmd {
 	}
 	if key == "L" {
 		m.homeLanes = !m.homeLanes
+		return nil
+	}
+	if key == "B" {
+		m.bestTimesView()
+		return nil
+	}
+	if key == "v" {
+		m.homeList = !m.homeList
 		return nil
 	}
 	if m.homeLanes {

@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"strings"
 	"time"
+	"tuios.dev/plot"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
@@ -211,7 +212,11 @@ func (m *app) setVideos() {
 	}
 	mw, mh := m.mainSize()
 	idx := m.vlist.Index()
-	m.vlist = list.New(items, videoDelegate{&m.st}, mw-m.previewW(mw), mh-2)
+	var top int64
+	for _, v := range m.ytVids[acc] {
+		top = max(top, v.Views)
+	}
+	m.vlist = list.New(items, videoDelegate{&m.st, top}, mw-m.previewW(mw), mh-2)
 	m.vlist.SetShowTitle(false)
 	m.vlist.SetShowHelp(false)
 	m.vlist.SetStatusBarItemName("video", "videos")
@@ -289,7 +294,7 @@ func (m *app) updateYT(msg tea.Msg) (tea.Model, tea.Cmd) {
 // openVideo shows one video with everything you can do to it.
 func (m *app) openVideo(v youtube.Video) {
 	m.video = v
-	facts := []string{videoDelegate{&m.st}.badge(v) + " " + m.st.muted.Render("https://youtu.be/"+v.ID)}
+	facts := []string{videoDelegate{st: &m.st}.badge(v) + " " + m.st.muted.Render("https://youtu.be/"+v.ID)}
 	line := fmt.Sprintf("%s long   %d views   %d likes   %d comments", clock(v.Seconds), v.Views, v.Likes, v.Comments)
 	if v.Scheduled() {
 		if t, err := time.Parse(time.RFC3339, v.PublishAt); err == nil {
@@ -319,7 +324,11 @@ func (m *app) viewIG(mw, mh int) string {
 	q := m.igQuota[a.name]
 	head := m.st.dot("instagram") + " " + m.st.h1.Render(a.who) + m.st.muted.Render("   login "+a.login)
 	if q[1] > 0 {
-		head += m.st.muted.Render(fmt.Sprintf("   %d of %d posts used in the last 24h", q[0], q[1]))
+		g := plot.Gauge{Value: float64(q[0]), Max: float64(q[1]), Role: plot.Series3, Label: fmt.Sprintf("%d/%d", q[0], q[1])}
+		if float64(q[0]) >= 0.8*float64(q[1]) {
+			g.Role = plot.Warning
+		}
+		head += m.st.muted.Render("   posts used in 24h ") + m.draw(g.Draw(22, 1, chartMode))
 	}
 	if s := m.loadState("instagram", a.name); s != "" {
 		head += "   " + s
@@ -336,10 +345,14 @@ func (m *app) viewIG(mw, mh int) string {
 	for _, j := range qd {
 		rows = append(rows, []string{when(j.At), jobState(j), "", "", oneLine(jobText(j, "instagram"), 200)})
 	}
+	var topLikes int64
+	for _, x := range media {
+		topLikes = max(topLikes, x.Likes)
+	}
 	for _, x := range media {
 		t, _ := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp)
 		kind := strings.ToLower(or(x.Product, x.Type))
-		rows = append(rows, []string{when(t), kind, fmt.Sprint(x.Likes), fmt.Sprint(x.Comments), oneLine(x.Caption, 200)})
+		rows = append(rows, []string{when(t), kind, fmt.Sprintf("%4d %s", x.Likes, inlineBar(float64(x.Likes), float64(topLikes), barW)), fmt.Sprint(x.Comments), oneLine(x.Caption, 200)})
 	}
 	tw := mw - m.previewW(mw)
 	table := m.rowsView([]string{"WHEN", "TYPE", "LIKES", "COMMENTS", "CAPTION"}, rows, tw, mh-2,
@@ -347,7 +360,7 @@ func (m *app) viewIG(mw, mh int) string {
 			if r < len(qd) && (c == 0 || c == 1) {
 				return m.stateColor(jobState(qd[r]))
 			}
-			if c == 1 {
+			if c == 1 || c == 2 {
 				return m.st.igC
 			}
 			return nil

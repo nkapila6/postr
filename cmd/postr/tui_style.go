@@ -26,6 +26,7 @@ type styles struct {
 
 	accentC, mutedC, lineC, bgC color.Color
 	okC, warnC, badC, onAccentC color.Color
+	fgC                         color.Color
 	ytC, igC, liC               color.Color
 }
 
@@ -93,7 +94,7 @@ func newStyles(dark bool) styles {
 	onAccent := c(p.onAccent)
 	return styles{
 		accentC: accent, mutedC: muted, lineC: line,
-		bgC: c(p.bg), onAccentC: onAccent,
+		bgC: c(p.bg), onAccentC: onAccent, fgC: fg,
 		okC: okC, warnC: warnC, badC: badC,
 		ytC:        c(p.yt),
 		igC:        c(p.ig),

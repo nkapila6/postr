@@ -2,9 +2,11 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
+	"tuios.dev/plot"
 
 	"charm.land/lipgloss/v2"
 )
@@ -113,7 +115,7 @@ func bestHours(points map[int][]int) []hourStat {
 
 func (m *app) bestTimesView() {
 	var b strings.Builder
-	write := func(name, what string, pts map[int][]int) {
+	write := func(name, what string, pts map[int][]int, grid [7][24][]int) {
 		hs := bestHours(pts)
 		n := 0
 		for _, vs := range pts {
@@ -124,6 +126,7 @@ func (m *app) bestTimesView() {
 			b.WriteString(m.st.muted.Render("  not enough posts yet; it needs a few at the same hour") + "\n\n")
 			return
 		}
+		b.WriteString(m.weekHourHeat(grid) + "\n")
 		top := hs[0].total / hs[0].posts
 		for _, h := range hs[:min(5, len(hs))] {
 			avg := h.total / h.posts
@@ -134,64 +137,101 @@ func (m *app) bestTimesView() {
 	}
 	for acc, vids := range m.ytVids {
 		pts := map[int][]int{}
+		var grid [7][24][]int
 		for _, v := range vids {
 			if t, err := time.Parse(time.RFC3339, v.Published); err == nil && !v.Scheduled() && time.Since(t) > 48*time.Hour {
-				pts[t.Local().Hour()] = append(pts[t.Local().Hour()], int(v.Views))
+				t = t.Local()
+				pts[t.Hour()] = append(pts[t.Hour()], int(v.Views))
+				wd := (int(t.Weekday()) + 6) % 7
+				grid[wd][t.Hour()] = append(grid[wd][t.Hour()], int(v.Views))
 			}
 		}
-		write("YouTube "+acc, "views", pts)
+		write("YouTube "+acc, "views", pts, grid)
 	}
 	for acc, media := range m.igMedia {
 		pts := map[int][]int{}
+		var grid [7][24][]int
 		for _, x := range media {
 			if t, err := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp); err == nil && time.Since(t) > 48*time.Hour {
-				pts[t.Local().Hour()] = append(pts[t.Local().Hour()], int(x.Likes))
+				t = t.Local()
+				pts[t.Hour()] = append(pts[t.Hour()], int(x.Likes))
+				wd := (int(t.Weekday()) + 6) % 7
+				grid[wd][t.Hour()] = append(grid[wd][t.Hour()], int(x.Likes))
 			}
 		}
-		write("Instagram "+acc, "likes", pts)
+		write("Instagram "+acc, "likes", pts, grid)
 	}
 	m.openDetail(itemDetail{
 		title:   "Best times to post",
-		facts:   []string{m.st.muted.Render("Average views or likes by the hour a post went out, your time. Posts under 2 days old are left out; they're still growing.")},
+		facts:   []string{m.st.muted.Render("Average views or likes by weekday and hour a post went out, your time. Blank means no posts then. Posts under 2 days old are left out; they're still growing.")},
 		body:    strings.TrimRight(b.String(), "\n"),
 		raw:     true,
 		actions: []string{"Back"},
 	})
 }
 
-// growth draws a post's numbers over time as a small bar chart, one column
-// per snapshot, plus a line saying how much it grew.
+// growth draws a post's numbers over time as a braille line chart, one
+// point per snapshot, plus a line saying how much it grew.
 func (m *app) growth(platform, id, what string) []string {
 	rows := statSeries(platform, id)
-	val := func(r statRow) int {
+	val := func(r statRow) int64 {
 		if what == "views" {
-			return int(r.Views)
+			return r.Views
 		}
-		return int(r.Likes)
+		return r.Likes
 	}
 	if len(rows) < 2 {
 		return []string{m.st.muted.Render(what + " over time: postr starts drawing this once it has seen the post on two different days")}
 	}
-	vs := make([]int, len(rows))
-	top := 1
+	vals := make([]float64, len(rows))
+	labels := make([]string, len(rows))
 	for i, r := range rows {
-		vs[i] = val(r)
-		top = max(top, vs[i])
+		vals[i] = float64(val(r))
+		labels[i] = r.At.Local().Format("Jan 02")
 	}
-	const h = 4
-	bars := []rune(" ▁▂▃▄▅▆▇█")
-	var lines []string
-	for row := h - 1; row >= 0; row-- {
-		var b strings.Builder
-		for _, v := range vs[max(0, len(vs)-60):] {
-			// eighths of a cell, filled from the bottom row up
-			fill := v*h*8/top - row*8
-			b.WriteRune(bars[min(8, max(0, fill))])
-		}
-		lines = append(lines, "  "+m.st.accent.Render(b.String()))
+	ln := plot.Line{
+		Series: []plot.Series{{Name: what, Values: vals, Role: platformRole(platform)}},
+		Labels: labels, Axis: true, Fill: true,
+	}
+	lines := strings.Split(m.draw(ln.Draw(60, 7, chartMode)), "\n")
+	for i := range lines {
+		lines[i] = "  " + lines[i]
 	}
 	first, last := rows[0], rows[len(rows)-1]
-	lines = append(lines, m.st.muted.Render(fmt.Sprintf("  %s %s -> %s: %d -> %d (+%d)", what,
-		first.At.Local().Format("Jan 02"), last.At.Local().Format("Jan 02"), val(first), val(last), val(last)-val(first))))
-	return lines
+	return append(lines, m.st.muted.Render(fmt.Sprintf("  %s %s -> %s: %d -> %d (%s)", what,
+		first.At.Local().Format("Jan 02"), last.At.Local().Format("Jan 02"), val(first), val(last), signed(val(last)-val(first)))))
+}
+
+// weekHourHeat shades each weekday and hour by the average a post sent then did.
+func (m *app) weekHourHeat(grid [7][24][]int) string {
+	vals := make([][]float64, 7)
+	for d := range vals {
+		vals[d] = make([]float64, 24)
+		for h := range 24 {
+			vs := grid[d][h]
+			if len(vs) == 0 {
+				vals[d][h] = math.NaN()
+				continue
+			}
+			sum := 0
+			for _, v := range vs {
+				sum += v
+			}
+			vals[d][h] = float64(sum) / float64(len(vs))
+		}
+	}
+	cols := make([]string, 24)
+	for h := range cols {
+		cols[h] = fmt.Sprintf("%02d:00", h)
+	}
+	hm := plot.Heatmap{
+		Values:    vals,
+		RowLabels: []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"},
+		ColLabels: cols,
+	}
+	out := strings.Split(m.draw(hm.Draw(4+24*3, 10, chartMode)), "\n")
+	for i := range out {
+		out[i] = "  " + out[i]
+	}
+	return strings.Join(out, "\n")
 }
