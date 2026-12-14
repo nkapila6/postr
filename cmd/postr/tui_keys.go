@@ -57,7 +57,7 @@ func (m *app) keyRows(ks []kb, w int) []string {
 	for i := 0; i < len(ks); i += cols {
 		var b strings.Builder
 		for _, k := range ks[i:min(i+cols, len(ks))] {
-			s := m.st.section.Render(k.key) + m.st.muted.Render(" → ") + k.desc
+			s := m.st.section.Render(k.key) + "  " + k.desc
 			b.WriteString(s + strings.Repeat(" ", max(1, cell-lipgloss.Width(s))))
 		}
 		rows = append(rows, strings.TrimRight(b.String(), " "))
