@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -85,4 +86,74 @@ func (m *app) sparkCard(w int, show bool) string {
 		m.st.muted.Render("last 14 days, by posting day") + "\n" +
 			line(lipgloss.NewStyle().Foreground(m.st.ytC), yt, ytN, "YT views") + "\n" +
 			line(lipgloss.NewStyle().Foreground(m.st.igC), ig, igN, "IG likes"))
+}
+
+type hourStat struct {
+	hour, posts, total int
+}
+
+// bestHours ranks the hours of day an account's posts went out at by how
+// they did on average. Hours with a single post are left out: one lucky
+// post isn't a pattern.
+func bestHours(points map[int][]int) []hourStat {
+	var out []hourStat
+	for h, vs := range points {
+		if len(vs) < 2 {
+			continue
+		}
+		s := hourStat{hour: h, posts: len(vs)}
+		for _, v := range vs {
+			s.total += v
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].total*out[b].posts > out[b].total*out[a].posts })
+	return out
+}
+
+func (m *app) bestTimesView() {
+	var b strings.Builder
+	write := func(name, what string, pts map[int][]int) {
+		hs := bestHours(pts)
+		n := 0
+		for _, vs := range pts {
+			n += len(vs)
+		}
+		b.WriteString(name + m.st.muted.Render(fmt.Sprintf("   %d posts", n)) + "\n")
+		if len(hs) == 0 {
+			b.WriteString(m.st.muted.Render("  not enough posts yet; it needs a few at the same hour") + "\n\n")
+			return
+		}
+		top := hs[0].total / hs[0].posts
+		for _, h := range hs[:min(5, len(hs))] {
+			avg := h.total / h.posts
+			bar := strings.Repeat("█", max(1, avg*20/max(1, top)))
+			b.WriteString(fmt.Sprintf("  %02d:00  %-20s %s avg %s over %d posts\n", h.hour, bar, short(avg), what, h.posts))
+		}
+		b.WriteString("\n")
+	}
+	for acc, vids := range m.ytVids {
+		pts := map[int][]int{}
+		for _, v := range vids {
+			if t, err := time.Parse(time.RFC3339, v.Published); err == nil && !v.Scheduled() && time.Since(t) > 48*time.Hour {
+				pts[t.Local().Hour()] = append(pts[t.Local().Hour()], int(v.Views))
+			}
+		}
+		write("YouTube "+acc, "views", pts)
+	}
+	for acc, media := range m.igMedia {
+		pts := map[int][]int{}
+		for _, x := range media {
+			if t, err := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp); err == nil && time.Since(t) > 48*time.Hour {
+				pts[t.Local().Hour()] = append(pts[t.Local().Hour()], int(x.Likes))
+			}
+		}
+		write("Instagram "+acc, "likes", pts)
+	}
+	m.openDetail(itemDetail{
+		title: "Best times to post",
+		facts: []string{m.st.muted.Render("Average views or likes by the hour a post went out, your time. Posts under 2 days old are left out; they're still growing.")},
+		body:  strings.TrimRight(b.String(), "\n"),
+		actions: []string{"Back"},
+	})
 }

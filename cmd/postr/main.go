@@ -60,6 +60,9 @@ const usage = `postr - schedule posts to YouTube, Instagram and LinkedIn from th
   postr li delete POST_URN | orgs
 
   postr queue [ls] | show|rm|retry ID       Instagram/LinkedIn posts waiting for their time
+  postr queue move ID... --by 1d             or --account ig:NAME [--after WHEN] --by -12h
+  postr queue pause|resume ig:NAME [--shift] hold an account's posts; --shift pushes them back on resume
+  postr doctor                               logins, scheduler, tools, limits and failures at a glance
   postr run [--once] [--every 30s]          the scheduler, in the foreground
   postr daemon install|uninstall|status     the scheduler at login (macOS)
   postr post FILE [--now] [--dry-run]       publish a JSON post spec (several platforms at once)
@@ -134,6 +137,8 @@ func dispatch(ctx context.Context, args []string) error {
 		return printAllAccounts()
 	case "backup":
 		return cmdBackup(rest)
+	case "doctor":
+		return cmdDoctor(ctx)
 	case "li":
 		return cmdLI(ctx, rest)
 	case "help", "-h", "--help":
@@ -412,6 +417,9 @@ func cmdQueue(args []string) error {
 	if len(args) > 0 {
 		sub, args = args[0], args[1:]
 	}
+	if done, err := queueMore(store, sub, args); done {
+		return err
+	}
 	if sub != "ls" && len(args) == 0 {
 		return fmt.Errorf("usage: postr queue %s ID", sub)
 	}
@@ -499,6 +507,7 @@ func cmdRun(ctx context.Context, args []string) error {
 		return eng.Tick(ctx, store)
 	}
 	log.Printf("postr scheduler started, checking every %s", *every)
+	go morningCheck(ctx, desktopNotify)
 	defer log.Printf("postr scheduler stopped")
 	go func() {
 		// renew Instagram tokens and flag LinkedIn logins about to lapse, once a day

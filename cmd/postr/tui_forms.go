@@ -412,6 +412,9 @@ func (m *app) scheduleReview(slots []slot) review {
 					}
 				}
 			}
+			for _, d := range slotDupes(slots) {
+				out = append(out, warn("duplicate? %s", d))
+			}
 			if missing > 0 {
 				out = append(out, bad("%d of %d video files not found next to the upload.md", missing, len(slots)))
 			} else {

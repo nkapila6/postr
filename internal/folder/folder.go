@@ -33,6 +33,7 @@ type Item struct {
 	Instagram     string   `json:"instagram,omitempty"`
 	LinkedIn      string   `json:"linkedin,omitempty"`
 	Collaborators []string `json:"collaborators,omitempty"` // Instagram usernames
+	FirstComment  string   `json:"first_comment,omitempty"` // Instagram, posted right after
 
 	Path string `json:"-"` // resolved file on disk, empty if missing
 }
@@ -185,6 +186,10 @@ func loadMarkdown(path string) ([]Item, error) {
 			}
 			it.Instagram = strings.TrimSpace(mdCollab.ReplaceAllString(it.Instagram, ""))
 		}
+		if m := mdComment.FindStringSubmatch(section); m != nil {
+			it.FirstComment = strings.TrimSpace(m[1])
+			it.Instagram = strings.TrimSpace(mdComment.ReplaceAllString(it.Instagram, ""))
+		}
 		if it.Title == "" && it.Instagram == "" && it.LinkedIn == "" {
 			continue
 		}
@@ -198,6 +203,7 @@ func loadMarkdown(path string) ([]Item, error) {
 
 var (
 	sectionEnd = regexp.MustCompile(`(?m)^(---|## )`)
+	mdComment  = regexp.MustCompile(`(?m)^\*\*First comment:?\*\*:? *(.+)$`)
 	mdCollab   = regexp.MustCompile(`(?m)^\*\*Collaborators:?\*\*:? *(.+)$`)
 	platforms  = []string{"**YouTube**", "**Instagram**", "**LinkedIn**", "**TikTok**", "**X**"}
 )

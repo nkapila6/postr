@@ -136,6 +136,7 @@ type tlItem struct {
 	at                       time.Time
 	platform, account, state string
 	title, stats, url        string
+	thumb                    string // picture key for thumbFor
 	job                      *queue.Job // set for queued posts, which can be dragged
 	open                     func()
 }
@@ -153,7 +154,7 @@ func (m *app) timeline() []tlItem {
 	for acc, vids := range m.ytVids {
 		for _, v := range vids {
 			v, acc := v, acc
-			it := tlItem{platform: "youtube", account: acc, title: v.Title, url: "https://youtu.be/" + v.ID,
+			it := tlItem{platform: "youtube", account: acc, title: v.Title, url: "https://youtu.be/" + v.ID, thumb: v.Thumbnail,
 				stats: fmt.Sprintf("%d views", v.Views), state: v.Privacy}
 			if v.Scheduled() {
 				it.state = "scheduled"
@@ -176,7 +177,7 @@ func (m *app) timeline() []tlItem {
 			x := x
 			t, _ := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp)
 			first, _, _ := strings.Cut(x.Caption, "\n")
-			add(tlItem{at: t, platform: "instagram", account: acc, state: "posted", title: first, url: x.Permalink,
+			add(tlItem{at: t, platform: "instagram", account: acc, state: "posted", title: first, url: x.Permalink, thumb: x.Preview(),
 				stats: fmt.Sprintf("%d likes", x.Likes), open: func() { m.igDetail(a, x) }})
 		}
 	}
@@ -202,7 +203,7 @@ func (m *app) timeline() []tlItem {
 		who, _, _ := strings.Cut(jobLabel(j), ": ")
 		_, text, _ := strings.Cut(jobLabel(j), ": ")
 		it := tlItem{at: j.At, platform: strings.Join(j.Spec.Targets, ","), account: who, state: state,
-			title: text, job: j, open: func() { m.jobDetail(j) }}
+			title: text, job: j, thumb: jobThumb(j), open: func() { m.jobDetail(j) }}
 		if j.Status == queue.Failed {
 			past = append(past, it) // failures stay visible at the top of the recent list
 			continue
@@ -367,6 +368,8 @@ func (m *app) keyHome(key string) tea.Cmd {
 	case "t":
 		m.weekOff = 0
 		return nil
+	case "e":
+		return m.editUpload()
 	case "s":
 		return m.scheduleForm()
 	case "n":
@@ -412,7 +415,11 @@ func (m *app) viewAccounts(mw int) string {
 	} else {
 		rows := make([][]string, len(accs))
 		for i, a := range accs {
-			rows[i] = []string{"● " + platformName(a.platform), a.name, a.who, a.login}
+			login := a.login
+			if _, ok := m.paused[a.platform+":"+a.name]; ok {
+				login = "PAUSED  " + login
+			}
+			rows[i] = []string{"● " + platformName(a.platform), a.name, a.who, login}
 		}
 		m.sel[tabAccounts] = min(m.sel[tabAccounts], len(accs)-1)
 		t := m.table([]string{"", "ACCOUNT", "POSTS AS", "LOGIN"}, rows, mw,
@@ -473,6 +480,11 @@ func (m *app) keyAccounts(key string) tea.Cmd {
 			Affirmative("Turn off").Negative("Keep on").Value(&yes)))
 	case "g":
 		return m.runDue()
+	case "p":
+		if len(accs) > 0 {
+			a := accs[m.sel[tabAccounts]]
+			return m.togglePause(a.platform + ":" + a.name)
+		}
 	case "b":
 		return m.backupForm()
 	case "B":

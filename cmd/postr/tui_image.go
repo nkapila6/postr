@@ -332,6 +332,8 @@ func (m *app) wantThumbs() tea.Cmd {
 	switch {
 	case m.scr == scrDetail:
 		urls = append(urls, m.det.thumb)
+	case m.scr == scrDay:
+		urls = m.dayThumbs()
 	case m.scr != scrMain:
 	case m.tab == tabYT:
 		items := m.vlist.VisibleItems()

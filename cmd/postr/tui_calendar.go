@@ -203,35 +203,3 @@ func (m *app) keyCalendar(key string, days map[string][]tlItem) (tea.Cmd, bool) 
 	return nil, true
 }
 
-// openDay lists one day's posts; picking one opens it.
-func (m *app) openDay(its []tlItem) {
-	d := m.calDay
-	if len(its) == 0 {
-		m.flash = "nothing on " + d.Format("Mon Jan 02")
-		return
-	}
-	var acts []string
-	for _, it := range its {
-		acts = append(acts, it.at.Local().Format("15:04")+" "+oneLine(it.title, 23))
-	}
-	acts = append(acts, "Back")
-	var body strings.Builder
-	for _, it := range its {
-		fmt.Fprintf(&body, "%s  %s %s  %s\n%s\n\n", it.at.Local().Format("15:04"), platformName(strings.Split(it.platform, ",")[0]),
-			it.account, it.state, it.title)
-	}
-	m.openDetail(itemDetail{
-		title:   d.Format("Monday, January 2"),
-		facts:   []string{m.st.muted.Render(fmt.Sprintf("%d post(s)", len(its)))},
-		body:    strings.TrimSpace(body.String()),
-		actions: acts,
-		do: func(a string) tea.Cmd {
-			for i, x := range acts {
-				if x == a && i < len(its) && its[i].open != nil {
-					its[i].open()
-				}
-			}
-			return nil
-		},
-	})
-}

@@ -176,8 +176,12 @@ func (e *Engine) Tick(ctx context.Context, store *queue.Store) error {
 		return err
 	}
 	now := time.Now()
+	paused, err := queue.Paused()
+	if err != nil {
+		log.Printf("paused accounts: %v", err) // a broken file shouldn't stop everything
+	}
 	for _, j := range jobs {
-		if !j.Due(now) || ctx.Err() != nil {
+		if !j.Due(now) || ctx.Err() != nil || j.Held(paused) {
 			continue
 		}
 		log.Printf("job %s: publishing %v", j.ID, j.Remaining())

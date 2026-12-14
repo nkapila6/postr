@@ -360,7 +360,28 @@ func specChecks(ctx context.Context, s *post.Spec, at *time.Time) []check {
 	if y := s.YouTube; y != nil {
 		out = append(out, loginCheck(ctx, "youtube", y.Account)...)
 	}
+	out = append(out, dupeChecks(s, "")...)
 	return append(out, whenCheck(at))
+}
+
+// dupeChecks warns about posting the same thing twice, and about paused accounts.
+func dupeChecks(s *post.Spec, skip string) []check {
+	var out []check
+	store, err := queue.Open()
+	if err != nil {
+		return nil
+	}
+	jobs, _ := store.List()
+	for _, d := range queue.Dupes(jobs, s, skip) {
+		out = append(out, warn("duplicate? %s", d))
+	}
+	paused, _ := queue.Paused()
+	for _, a := range queue.SpecAccounts(s) {
+		if since, ok := paused[a]; ok {
+			out = append(out, warn("%s is paused since %s; this waits until you resume it", a, since.Local().Format("Mon Jan 02")))
+		}
+	}
+	return out
 }
 
 // --- queue ---
@@ -422,17 +443,27 @@ func (m *app) viewQueue(mw, mh int) string {
 		} else {
 			last = day
 		}
-		rows[i] = []string{day, j.At.Local().Format("15:04"), rel(j.At), jobState(j), strings.Join(j.Spec.Targets, ","), jobLabel(j)}
+		mark, state := " ", jobState(j)
+		if m.marked[j.ID] {
+			mark = "●"
+		}
+		if j.Status == queue.Pending && j.Held(m.paused) {
+			state = "paused"
+		}
+		rows[i] = []string{mark, day, j.At.Local().Format("15:04"), rel(j.At), state, strings.Join(j.Spec.Targets, ","), jobLabel(j)}
 	}
 	tw := mw - m.previewW(mw)
-	table := m.rowsView([]string{"DAY", "TIME", "", "STATE", "TO", "POST"}, rows, tw, mh-5,
+	table := m.rowsView([]string{"", "DAY", "TIME", "", "STATE", "TO", "POST"}, rows, tw, mh-5,
 		func(r, c int) color.Color {
 			switch c {
-			case 0:
+			case 0, 1:
 				return m.st.accentC
-			case 3:
-				return m.stateColor(rows[r][3])
 			case 4:
+				if rows[r][4] == "paused" {
+					return m.st.warnC
+				}
+				return m.stateColor(rows[r][4])
+			case 5:
 				return m.st.platformColor(m.jobs[r].Spec.Targets[0])
 			}
 			return nil
@@ -459,7 +490,7 @@ func (m *app) keyQueue(key string) tea.Cmd {
 		}
 	case "x", "d", "delete":
 		if j != nil {
-			return m.cancelJob(j)
+			return m.cancelMany()
 		}
 	case "t":
 		if j != nil {
@@ -468,6 +499,18 @@ func (m *app) keyQueue(key string) tea.Cmd {
 	case "c":
 		if j != nil && j.Status != queue.Done {
 			return m.changeTime(j)
+		}
+	case "space":
+		m.toggleMark()
+	case "*":
+		m.markAccount()
+	case "U":
+		m.marked = nil
+	case "m":
+		return m.moveForm()
+	case "P":
+		if j != nil && len(j.Accounts()) > 0 {
+			return m.togglePause(j.Accounts()[0])
 		}
 	case "p":
 		if j != nil {
@@ -538,11 +581,18 @@ func (m *app) retryJob(j *queue.Job) tea.Cmd {
 
 func (m *app) queueEdit(done string, fn func(*queue.Store) error) tea.Cmd {
 	store, err := queue.Open()
+	var before []*queue.Job
 	if err == nil {
+		before, _ = store.List()
 		err = fn(store)
 	}
 	if err != nil {
 		return m.fail("Queue", err)
+	}
+	after, _ := store.List()
+	if r := diffJobs(done, before, after); r != nil {
+		m.undoLast = r
+		done += "   ctrl+z undoes"
 	}
 	m.flash = done
 	return loadJobs

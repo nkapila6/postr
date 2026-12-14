@@ -216,6 +216,7 @@ func cmdIG(ctx context.Context, args []string) error {
 		capFile := fs.String("caption-file", "", "read the caption from a file, - for stdin")
 		at := fs.String("at", "", `when, e.g. "tomorrow 18:00" (default now)`)
 		collab := fs.String("collab", "", "up to 3 collaborator usernames, comma separated")
+		firstComment := fs.String("first-comment", "", "a comment posted right after, e.g. links or hashtags")
 		hide := fs.Bool("reels-only", false, "keep a reel out of the main feed")
 		cover := fs.String("cover", "", "cover image for a reel")
 		thumb := fs.Int("thumb-ms", 0, "reel cover frame, in ms from the start")
@@ -229,7 +230,7 @@ func cmdIG(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		g := &post.InstagramOpts{Caption: text, Account: name, Collaborators: usernames(*collab),
+		g := &post.InstagramOpts{Caption: text, Account: name, Collaborators: usernames(*collab), FirstComment: *firstComment,
 			HideFromFeed: *hide, Cover: *cover, ThumbOffset: *thumb, AltText: *alt}
 		if len(pos) > 1 {
 			g.Carousel = pos

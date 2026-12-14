@@ -180,6 +180,40 @@ func planFolder(dir string, dests []dest, only string) ([]slot, string, error) {
 	return out, src, nil
 }
 
+func slotSpec(d dest, s slot) *post.Spec {
+	spec := &post.Spec{Targets: []string{d.Platform}}
+	switch d.Platform {
+	case "instagram":
+		spec.Instagram = &post.InstagramOpts{Account: d.Account, Media: s.Item.Path,
+			Caption: s.Item.Caption(), Collaborators: s.Item.Collaborators, FirstComment: s.Item.FirstComment}
+	case "linkedin":
+		spec.LinkedIn = &post.LinkedInOpts{Account: d.Account, Media: s.Item.Path,
+			Text: s.Item.Post(), Visibility: "PUBLIC"}
+	case "youtube":
+		spec.YouTube = &post.YouTubeOpts{Account: d.Account, Media: s.Item.Path, Title: s.Item.Title}
+	}
+	return spec
+}
+
+// slotDupes lists clips that are already queued or posted for the same account.
+func slotDupes(slots []slot) []string {
+	store, err := queue.Open()
+	if err != nil {
+		return nil
+	}
+	jobs, _ := store.List()
+	var out []string
+	for _, s := range slots {
+		for _, d := range s.Dests {
+			if d.Platform == "youtube" {
+				continue // the folder log already covers YouTube
+			}
+			out = append(out, queue.Dupes(jobs, slotSpec(d, s), "")...)
+		}
+	}
+	return out
+}
+
 func printSlots(slots []slot) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "WHEN\tTO\tFILE\tTITLE")
@@ -199,6 +233,12 @@ func printSlots(slots []slot) {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%.60s\n", when, strings.Join(to, " "), filepath.Base(s.Item.File), title)
 	}
 	w.Flush()
+	if d := slotDupes(slots); len(d) > 0 {
+		fmt.Printf("\nlooks like some of these are already queued or posted:\n")
+		for _, l := range d {
+			fmt.Println("  " + l)
+		}
+	}
 }
 
 // runSlots uploads YouTube now (YouTube publishes at the slot by itself) and puts
@@ -256,15 +296,7 @@ func postOne(ctx context.Context, store *queue.Store, yts map[string]*youtube.Cl
 		return rec, err
 	}
 
-	spec := &post.Spec{Targets: []string{d.Platform}}
-	switch d.Platform {
-	case "instagram":
-		spec.Instagram = &post.InstagramOpts{Account: d.Account, Media: s.Item.Path,
-			Caption: s.Item.Caption(), Collaborators: s.Item.Collaborators}
-	case "linkedin":
-		spec.LinkedIn = &post.LinkedInOpts{Account: d.Account, Media: s.Item.Path,
-			Text: s.Item.Post(), Visibility: "PUBLIC"}
-	}
+	spec := slotSpec(d, s)
 	if err := spec.Validate(); err != nil {
 		return rec, err
 	}

@@ -39,6 +39,8 @@ type InstagramOpts struct {
 	ThumbOffset  int    `json:"thumb_offset_ms,omitempty"` // Reel cover frame, in ms
 	Cover        string `json:"cover,omitempty"`           // Reel cover image, overrides thumb_offset
 	AltText      string `json:"alt_text,omitempty"`        // images only
+	// FirstComment is posted as a comment right after the post goes up.
+	FirstComment string `json:"first_comment,omitempty"`
 }
 
 type YouTubeOpts struct {

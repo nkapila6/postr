@@ -68,6 +68,8 @@ func (m *app) palEntries() []palEntry {
 		palEntry{"action", "Refresh everything", func() tea.Cmd { return m.press("r") }},
 		palEntry{"action", "Switch DRY RUN / LIVE", func() tea.Cmd { return m.press("D") }},
 		palEntry{"action", "Show or hide the key panel", func() tea.Cmd { return m.press("?") }},
+		palEntry{"action", "Best times to post", func() tea.Cmd { m.bestTimesView(); return nil }},
+		palEntry{"action", "Edit upload.md", func() tea.Cmd { return m.editUpload() }},
 	)
 	for _, p := range []string{"youtube", "instagram", "linkedin"} {
 		for i, a := range m.platformAccounts(p) {

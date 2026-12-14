@@ -37,6 +37,7 @@ const (
 	scrTask
 	scrReview
 	scrDetail
+	scrDay
 )
 
 const (
@@ -138,7 +139,12 @@ type app struct {
 	calWeeks   int
 	menu       menuState
 	pal        palette
-	schedAt    time.Time // when the scheduler state was last checked
+	day        dayView
+	detBack    screen // where esc on a detail goes
+	undoLast   *undoRec
+	marked     map[string]bool      // Queue posts picked for a bulk action
+	paused     map[string]time.Time // accounts on hold
+	schedAt    time.Time            // when the scheduler state was last checked
 	schedOK    bool
 	schedKnown bool
 	hit        bool           // the last click landed on something
@@ -313,6 +319,7 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			m.jobs = msg.jobs
 		}
+		m.paused, _ = queue.Paused()
 		return m, nil
 
 	case ytLoaded:
@@ -406,6 +413,8 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateReview(msg)
 	case scrDetail:
 		return m.updateDetail(msg)
+	case scrDay:
+		return m.updateDay(msg)
 	}
 	return m.updateMain(msg)
 }
@@ -491,6 +500,8 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "w":
 		m.openSelected()
 		return m, nil
+	case "ctrl+z":
+		return m, m.undo()
 	case "S":
 		return m, m.scheduleForm()
 	case "D":
@@ -549,7 +560,7 @@ func (m *app) moveSel(key string, n int) bool {
 // --- detail ---
 
 func (m *app) openDetail(d itemDetail) {
-	m.det, m.dsel, m.scr = d, 0, scrDetail
+	m.det, m.dsel, m.scr, m.detBack = d, 0, scrDetail, scrMain
 }
 
 func (m *app) updateDetail(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -566,11 +577,11 @@ func (m *app) updateDetail(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "w":
 		m.openSelected()
 	case "esc", "q", "left", "h":
-		m.scr = scrMain
+		m.scr = m.detBack
 	case "enter":
 		a := m.det.actions[m.dsel]
 		if a == "Back" {
-			m.scr = scrMain
+			m.scr = m.detBack
 			return m, nil
 		}
 		return m, m.det.do(a)
@@ -665,6 +676,8 @@ func (m *app) body(mw, mh int) string {
 		return m.viewReview(mw)
 	case scrDetail:
 		return m.viewDetail(mw, mh)
+	case scrDay:
+		return m.viewDay(mw, mh)
 	}
 	switch m.tab {
 	case tabYT:
@@ -784,6 +797,8 @@ func (m *app) help() string {
 		return m.reviewHelp()
 	case scrDetail:
 		return "up/down pick  enter run  w open in browser  esc back"
+	case scrDay:
+		return "arrows pick  enter open  < > another day  w open in browser  esc back"
 	}
 	if m.showKeys {
 		return "" // the panel above says it all

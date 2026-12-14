@@ -63,8 +63,9 @@ func (m *app) selectedURL() string {
 
 // openSelected opens the selected post in the browser, or shows its link
 // when browsers are turned off.
-func (m *app) openSelected() {
-	u := m.selectedURL()
+func (m *app) openSelected() { m.openURL(m.selectedURL()) }
+
+func (m *app) openURL(u string) {
 	switch {
 	case u == "":
 		m.flash = "no link for that one yet (not posted, or the platform gave none)"

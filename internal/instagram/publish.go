@@ -99,6 +99,12 @@ func (c *Client) Publish(ctx context.Context, s *post.Spec, vars map[string]stri
 	} else {
 		res.Warnings = append(res.Warnings, "posted, but couldn't read the permalink")
 	}
+	if fc := strings.TrimSpace(g.FirstComment); fc != "" {
+		// a failure here can't fail the job: retrying would post the reel twice
+		if err := c.do(ctx, http.MethodPost, "/"+pub.ID+"/comments", url.Values{"message": {fc}}, nil); err != nil {
+			res.Warnings = append(res.Warnings, "posted, but the first comment failed: "+err.Error())
+		}
+	}
 	return res, nil
 }
 

@@ -72,6 +72,8 @@ func keyMsg(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyDown}
 	case "esc":
 		return tea.KeyPressMsg{Code: tea.KeyEscape}
+	case "space":
+		return tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 	case "tab":
 		return tea.KeyPressMsg{Code: tea.KeyTab}
 	case "shift+tab":
@@ -116,6 +118,8 @@ func (m *app) click(ms tea.Mouse) tea.Cmd {
 	switch m.scr {
 	case scrDetail:
 		return m.clickDetail(ms)
+	case scrDay:
+		return m.clickDay(ms)
 	case scrMain:
 	default:
 		return nil
@@ -242,7 +246,7 @@ type keyHit struct {
 // clickable says whether a which-key entry is a single key a click can send.
 func clickable(k string) bool {
 	switch k {
-	case "enter", "tab", "shift+tab", "esc":
+	case "enter", "tab", "shift+tab", "esc", "space":
 		return true
 	}
 	return len([]rune(k)) == 1
