@@ -66,6 +66,8 @@ export POSTR_LINKEDIN_ORG_CLIENT_ID=... POSTR_LINKEDIN_ORG_CLIENT_SECRET=...
 postr auth linkedin --org --account mycompany
 ```
 
+The page login asks for `w_organization_social`, `r_organization_social` (so the app can list the page's posts), `rw_organization_admin` and `w_member_social`. If LinkedIn refuses one, set your own list with `POSTR_LINKEDIN_ORG_SCOPES="w_organization_social rw_organization_admin"`.
+
 LinkedIn logins last 60 days with no automatic renewal; postr warns you a few days before.
 
 `postr accounts` shows everything you're logged in to.
