@@ -2,11 +2,14 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/nkapila6/postr/internal/youtube"
 )
 
 // A tiny terminal UI kit: an arrow-key picker and line prompts. Raw mode goes
@@ -16,7 +19,12 @@ var stdin = bufio.NewReader(os.Stdin)
 
 func isTTY() bool {
 	fi, err := os.Stdin.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+	if err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	// /dev/null is a char device too
+	null, err := os.Stat(os.DevNull)
+	return err != nil || !os.SameFile(fi, null)
 }
 
 func stty(args ...string) error {
@@ -133,4 +141,21 @@ func yesNo(prompt string) bool {
 
 func pause() {
 	ask(dim+"enter to continue"+reset, "")
+}
+
+func pickAccount(accs []youtube.Account) (youtube.Account, error) {
+	names := make([]string, len(accs))
+	for i, a := range accs {
+		names[i] = fmt.Sprintf("%-10s %s", a.Name, a.Channel)
+	}
+	i := pick("Which YouTube channel?", names)
+	if i < 0 {
+		return youtube.Account{}, errors.New("no channel picked")
+	}
+	return accs[i], nil
+}
+
+// unescape turns a typed \n into a real line break, for one-line prompts and flags.
+func unescape(s string) string {
+	return strings.ReplaceAll(s, `\n`, "\n")
 }

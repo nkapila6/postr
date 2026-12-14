@@ -1,515 +1,531 @@
 package main
 
+// The interactive app (postr with no arguments). Built on Charm's Bubble Tea,
+// Bubbles, Lip Gloss and Huh. It calls the same functions as the subcommands;
+// anything they print while a task runs is captured into the task's log panel.
+
 import (
+	"bufio"
 	"context"
-	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
+
+	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/nkapila6/postr/internal/folder"
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/linkedin"
-	"github.com/nkapila6/postr/internal/post"
+	"github.com/nkapila6/postr/internal/queue"
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
-// cmdTUI is a menu over the same functions the subcommands use.
+type screen int
+
+const (
+	scrHome screen = iota
+	scrForm
+	scrTask
+	scrPreview
+	scrVideos
+	scrVideo
+	scrQueue
+	scrAccounts
+)
+
+var menuItems = []string{
+	"Home",
+	"Schedule this folder",
+	"Post to Instagram",
+	"Post to LinkedIn",
+	"YouTube videos",
+	"Upload to YouTube",
+	"Queue",
+	"Accounts",
+	"Quit",
+}
+
+// messages
+type (
+	logMsg      string
+	taskDoneMsg struct{ err error }
+	homeMsg     homeData
+	videosMsg   struct {
+		vids []youtube.Video
+		err  error
+	}
+	jobsMsg struct {
+		jobs []*queue.Job
+		err  error
+	}
+	playlistsMsg struct {
+		pls []youtube.Playlist
+		err error
+	}
+)
+
+type app struct {
+	ctx  context.Context
+	st   styles
+	w, h int
+
+	scr   screen
+	menu  int
+	flash string
+
+	home homeData
+
+	// forms: one at a time, with what to do when it's submitted
+	form     *huh.Form
+	formName string
+	onSubmit func() tea.Cmd
+	formBack screen
+
+	// tasks: a spinner, a log of what the work printed, then a result
+	task     string
+	running  bool
+	taskErr  error
+	logs     []string
+	logView  viewport.Model
+	spin     spinner.Model
+	taskBack screen
+	afterOK  func() tea.Cmd
+
+	// schedule preview
+	dir   string
+	slots []slot
+
+	// youtube
+	yt       *youtube.Client
+	vlist    list.Model
+	vids     []youtube.Video
+	video    youtube.Video
+	vaction  int
+	comments []youtube.Comment
+
+	// queue
+	jobs []*queue.Job
+	qsel int
+}
+
 func cmdTUI(ctx context.Context) error {
-	yts, _ := youtube.Accounts()
-	igs, _ := instagram.Accounts()
-	lis, _ := linkedin.Accounts()
-	if len(yts)+len(igs)+len(lis) == 0 {
-		fmt.Println("Nothing logged in yet. Start with one of:")
-		fmt.Println("  postr auth youtube --account NAME")
-		fmt.Println("  postr auth instagram --account NAME")
-		fmt.Println("  postr auth linkedin --account NAME")
+	if !isTTY() {
+		fmt.Print(usage)
 		return nil
 	}
-	var yt *youtube.Client // opened on first use, then kept until you switch
-	useYT := func() (*youtube.Client, error) {
-		if yt != nil {
-			return yt, nil
-		}
-		name, err := chooseAccount("")
-		if err != nil {
-			return nil, err
-		}
-		yt, err = youtube.Open(name)
-		return yt, err
-	}
-
-	for {
-		cwd, _ := os.Getwd()
-		header := "postr"
-		if yt != nil {
-			header += "  (YouTube: " + yt.Account + ")"
-		}
-		items := []string{
-			"Schedule this folder (" + filepath.Base(cwd) + ")",
-			"Post to Instagram",
-			"Post to LinkedIn",
-			"YouTube: upload one video",
-			"YouTube: my videos",
-			"YouTube: scheduled videos",
-			"YouTube: stats",
-			"YouTube: playlists",
-			"YouTube: switch channel",
-			"Instagram: recent posts",
-			"Queue (Instagram and LinkedIn posts waiting to go out)",
-			"Accounts",
-			"Quit",
-		}
-		fmt.Println()
-		choice := pick(header, items)
-		withYT := func(f func(*youtube.Client) error) {
-			c, err := useYT()
-			if err == nil {
-				err = f(c)
-			}
-			report(err)
-		}
-		switch choice {
-		case 0:
-			report(tuiSchedule(ctx, cwd))
-		case 1:
-			report(tuiPostIG(ctx))
-		case 2:
-			report(tuiPostLI(ctx))
-		case 3:
-			withYT(func(c *youtube.Client) error { return tuiUpload(ctx, c) })
-		case 4:
-			withYT(func(c *youtube.Client) error { return tuiVideos(ctx, c, false) })
-		case 5:
-			withYT(func(c *youtube.Client) error { return tuiVideos(ctx, c, true) })
-		case 6:
-			withYT(func(c *youtube.Client) error {
-				vids, err := c.List(ctx, 50)
-				if err == nil {
-					err = printStats(vids)
-				}
-				pause()
-				return err
-			})
-		case 7:
-			withYT(func(c *youtube.Client) error { return tuiPlaylists(ctx, c) })
-		case 8:
-			yt = nil
-			withYT(func(*youtube.Client) error { return nil })
-		case 9:
-			report(cmdIG(ctx, []string{"list", "-n", "15"}))
-			pause()
-		case 10:
-			report(cmdQueue(nil))
-			pause()
-		case 11:
-			report(printAllAccounts())
-			pause()
-		default:
-			return nil
-		}
-	}
-}
-
-func report(err error) {
-	if err != nil && !errors.Is(err, errBack) {
-		fmt.Fprintln(os.Stderr, "error:", err)
-	}
-}
-
-var errBack = errors.New("back")
-
-func pickAccount(accs []youtube.Account) (youtube.Account, error) {
-	names := make([]string, len(accs))
-	for i, a := range accs {
-		names[i] = fmt.Sprintf("%-10s %s", a.Name, a.Channel)
-	}
-	i := pick("Which YouTube channel?", names)
-	if i < 0 {
-		return youtube.Account{}, errBack
-	}
-	return accs[i], nil
-}
-
-var cadences = []struct {
-	label string
-	every time.Duration
-}{
-	{"once a day", 24 * time.Hour},
-	{"twice a day (every 12h)", 12 * time.Hour},
-	{"three a day (every 8h)", 8 * time.Hour},
-	{"every other day", 48 * time.Hour},
-	{"twice a week (every 3.5 days)", 84 * time.Hour},
-	{"once a week", 7 * 24 * time.Hour},
-	{"all at once, now", 0},
-}
-
-func tuiSchedule(ctx context.Context, dir string) error {
-	// offer only platforms with a login
-	var options []string
-	var codes []string
-	if a, _ := youtube.Accounts(); len(a) > 0 {
-		options, codes = append(options, "YouTube"), append(codes, "yt")
-	}
-	if a, _ := instagram.Accounts(); len(a) > 0 {
-		options, codes = append(options, "Instagram"), append(codes, "ig")
-	}
-	if a, _ := linkedin.Accounts(); len(a) > 0 {
-		options, codes = append(options, "LinkedIn"), append(codes, "li")
-	}
-	var to []string
-	if len(options) == 1 {
-		to = codes
-	} else {
-		fmt.Println("Where should this folder go?")
-		for i, o := range options {
-			if yesNo("  " + o) {
-				to = append(to, codes[i])
-			}
-		}
-	}
-	if len(to) == 0 {
-		return errBack
-	}
-	dests, err := resolveDests(strings.Join(to, ","), "", "", "")
+	in, out, err := tea.OpenTTY()
 	if err != nil {
-		return err
-	}
-	slots, src, err := planFolder(dir, dests, "")
-	if err != nil {
-		return err
-	}
-	if len(slots) == 0 {
-		fmt.Println("Nothing left to post from here (what's done is tracked in the postr-*.json files).")
+		fmt.Print(usage)
 		return nil
 	}
-	fmt.Printf("\n%d videos still to post, text from %s.\n", len(slots), src)
+	defer in.Close()
+	defer out.Close()
+	dark := lipgloss.HasDarkBackground(in, out)
 
-	if pick("Which ones?", []string{"All of them", "Let me choose"}) == 1 {
-		var keep []slot
-		for _, s := range slots {
-			t := s.Item.Title
-			if t == "" {
-				t = filepath.Base(s.Item.File)
-			}
-			if yesNo("  " + t) {
-				keep = append(keep, s)
-			}
-		}
-		slots = keep
-		if len(slots) == 0 {
-			return errBack
-		}
-	}
-
-	labels := make([]string, len(cadences)+1)
-	for i, c := range cadences {
-		labels[i] = c.label
-	}
-	labels[len(cadences)] = "custom gap..."
-	ci := pick("How often?", labels)
-	if ci < 0 {
-		return errBack
-	}
-	var gap time.Duration
-	if ci == len(cadences) {
-		if gap, err = folder.ParseEvery(ask("gap (e.g. 6h, 36h, 3d)", "24h")); err != nil {
-			return err
-		}
-	} else {
-		gap = cadences[ci].every
-	}
-	first := time.Now()
-	if gap > 0 {
-		if first, err = folder.ParseWhen(ask("first one goes out", "tomorrow 18:00"), time.Now()); err != nil {
-			return err
-		}
-	}
-	privacy := "public"
-	if strings.Contains(strings.Join(to, ","), "yt") {
-		privs := []string{"public", "unlisted", "private"}
-		pi := pick("YouTube visibility when it goes out?", privs)
-		if pi < 0 {
-			return errBack
-		}
-		privacy = privs[pi]
-	}
-	for i := range slots {
-		slots[i].At = first.Add(time.Duration(i) * gap)
-		slots[i].Item.Privacy = privacy
-	}
-	fmt.Println()
-	printSlots(slots)
-	fmt.Println()
-	if strings.Contains(strings.Join(to, ","), "yt") {
-		fmt.Println("YouTube uploads now and goes public at each slot by itself.")
-	}
-	if strings.Contains(strings.Join(to, ","), "ig") || strings.Contains(strings.Join(to, ","), "li") {
-		fmt.Println("Instagram and LinkedIn wait in the queue; the scheduler posts them at each slot while this Mac is on.")
-	}
-	if !yesNo("Go ahead?") {
-		return errBack
-	}
-	return runSlots(ctx, dir, slots)
-}
-
-// tuiPostIG walks through one Instagram post.
-func tuiPostIG(ctx context.Context) error {
-	name, err := chooseIG("")
+	// Everything the existing commands print goes to a pipe while the app runs;
+	// the app draws on the tty directly, so the two never collide.
+	r, w, err := os.Pipe()
 	if err != nil {
 		return err
 	}
-	files := strings.Fields(ask("file (several, space separated, for a carousel)", ""))
-	if len(files) == 0 {
-		return errBack
-	}
-	fmt.Println("caption: one line here, \\n for new lines (or use postr ig post --caption-file)")
-	caption := unescape(ask("caption", ""))
-	g := &post.InstagramOpts{Account: name, Caption: caption, Collaborators: usernames(ask("collaborators (usernames, comma separated)", ""))}
-	if len(files) > 1 {
-		g.Carousel = files
-	} else {
-		g.Media = files[0]
-	}
-	s := &post.Spec{Targets: []string{"instagram"}, Instagram: g}
-	if s.At, err = parseAt(ask("when", "now")); err != nil {
-		return err
-	}
-	if err := s.Validate(); err != nil {
-		return err
-	}
-	if !yesNo(fmt.Sprintf("Post to Instagram %s?", name)) {
-		return errBack
-	}
-	return submit(ctx, s)
-}
+	oldOut, oldErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = w, w
+	log.SetOutput(w)
+	defer func() {
+		os.Stdout, os.Stderr = oldOut, oldErr
+		log.SetOutput(oldErr)
+		w.Close()
+	}()
 
-func tuiPostLI(ctx context.Context) error {
-	name, err := chooseLI("")
-	if err != nil {
-		return err
-	}
-	fmt.Println("text: one line here, \\n for new lines (or use postr li post --text-file)")
-	text := unescape(ask("text", ""))
-	l := &post.LinkedInOpts{Account: name, Text: text, Visibility: "PUBLIC", Media: ask("image or video (optional)", "")}
-	s := &post.Spec{Targets: []string{"linkedin"}, LinkedIn: l}
-	if s.At, err = parseAt(ask("when", "now")); err != nil {
-		return err
-	}
-	if err := s.Validate(); err != nil {
-		return err
-	}
-	if !yesNo(fmt.Sprintf("Post to LinkedIn as %s?", name)) {
-		return errBack
-	}
-	return submit(ctx, s)
-}
+	cwd, _ := os.Getwd()
+	m := &app{ctx: ctx, st: newStyles(dark), dir: cwd}
+	m.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(m.st.accent))
+	m.logView = viewport.New()
+	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out), tea.WithContext(ctx))
 
-func tuiUpload(ctx context.Context, yt *youtube.Client) error {
-	path := ask("video file", "")
-	if path == "" {
-		return errBack
-	}
-	if _, err := os.Stat(path); err != nil {
-		return err
-	}
-	it := folder.Item{File: path, Path: path}
-	it.Title = ask("title", "")
-	if it.Title == "" {
-		return errors.New("a title is required")
-	}
-	it.Description = ask("description (one line, edit later for more)", "")
-	it.Tags = splitTags(ask("tags, comma separated", ""))
-	it.Privacy = []string{"public", "unlisted", "private"}[max(0, pick("Visibility", []string{"public", "unlisted", "private"}))]
-	when, err := folder.ParseWhen(ask("when", "now"), time.Now())
-	if err != nil {
-		return err
-	}
-	if !yesNo(fmt.Sprintf("Upload %q to %s?", it.Title, yt.Account)) {
-		return errBack
-	}
-	res, err := uploadItem(ctx, yt, it, when)
-	if err == nil {
-		fmt.Println(res.URL)
+	go func() {
+		sc := bufio.NewScanner(r)
+		sc.Buffer(make([]byte, 64<<10), 1<<20)
+		for sc.Scan() {
+			p.Send(logMsg(stripANSI(sc.Text())))
+		}
+	}()
+	_, err = p.Run()
+	if ctx.Err() != nil {
+		return nil
 	}
 	return err
 }
 
-func tuiVideos(ctx context.Context, yt *youtube.Client, scheduledOnly bool) error {
-	for {
-		vids, err := yt.List(ctx, 50)
-		if err != nil {
-			return err
-		}
-		var shown []youtube.Video
-		var labels []string
-		for _, v := range vids {
-			if scheduledOnly && !v.Scheduled() {
-				continue
-			}
-			shown = append(shown, v)
-			labels = append(labels, fmt.Sprintf("%-16s %6s  %s", status(v), clock(v.Seconds), v.Title))
-		}
-		if len(shown) == 0 {
-			fmt.Println("nothing here")
-			return nil
-		}
-		i := pick("Pick a video", labels)
-		if i < 0 {
-			return nil
-		}
-		if err := tuiVideo(ctx, yt, shown[i].ID); err != nil && !errors.Is(err, errBack) {
-			report(err)
-		}
-	}
+func (m *app) Init() tea.Cmd {
+	return tea.Batch(loadHome(m.dir), m.spin.Tick)
 }
 
-func tuiVideo(ctx context.Context, yt *youtube.Client, id string) error {
-	for {
-		v, err := yt.Video(ctx, id)
-		if err != nil {
-			return err
+func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.w, m.h = msg.Width, msg.Height
+		m.resize()
+		return m, nil
+
+	case logMsg:
+		mw, mh := m.mainSize()
+		m.logs = append(m.logs, strings.Split(wrap(string(msg), max(20, mw-6)), "\n")...)
+		if len(m.logs) > 2000 {
+			m.logs = m.logs[len(m.logs)-2000:]
 		}
-		fmt.Println()
-		fmt.Print(describe(v))
-		fmt.Println()
-		acts := []string{"Edit title", "Edit description", "Edit tags", "Change visibility",
-			"Publish now", "Reschedule", "Comments", "Add captions", "Set thumbnail", "Add to playlist", "Delete", "Back"}
-		switch acts[max(0, min(len(acts)-1, pickOr(acts)))] {
-		case "Edit title":
-			if t := ask("new title", v.Title); t != v.Title {
-				report(yt.Update(ctx, id, func(sn, _ map[string]any) { sn["title"] = t }))
-			}
-		case "Edit description":
-			fmt.Println("one line here; \\n becomes a new line. For long text use: postr yt edit ID --desc \"$(cat file)\"")
-			if d := ask("new description", ""); d != "" {
-				d = unescape(d)
-				report(yt.Update(ctx, id, func(sn, _ map[string]any) { sn["description"] = d }))
-			}
-		case "Edit tags":
-			if t := ask("tags, comma separated (replaces all)", ""); t != "" {
-				report(yt.Update(ctx, id, func(sn, _ map[string]any) { sn["tags"] = splitTags(t) }))
-			}
-		case "Change visibility":
-			privs := []string{"public", "unlisted", "private"}
-			if i := pick("Visibility", privs); i >= 0 {
-				report(yt.Update(ctx, id, func(_, st map[string]any) {
-					st["privacyStatus"] = privs[i]
-					delete(st, "publishAt")
-				}))
-			}
-		case "Publish now":
-			if yesNo("Make it public now?") {
-				report(publishAt(ctx, yt, id, ""))
-			}
-		case "Reschedule":
-			if w := ask("go public at", "tomorrow 18:00"); w != "" {
-				report(publishAt(ctx, yt, id, w))
-			}
-		case "Comments":
-			cs, err := yt.Comments(ctx, id, 20)
-			if err != nil {
-				report(err)
-				continue
-			}
-			printComments(cs)
-			if len(cs) > 0 && yesNo("Reply to one?") {
-				labels := make([]string, len(cs))
-				for i, c := range cs {
-					labels[i] = fmt.Sprintf("%s: %.60s", c.Author, c.Text)
-				}
-				if i := pick("Which comment?", labels); i >= 0 {
-					if t := ask("reply", ""); t != "" {
-						report(yt.Reply(ctx, cs[i].ID, t))
-					}
-				}
-			}
-		case "Add captions":
-			if f := ask(".srt or .vtt file", ""); f != "" {
-				report(yt.AddCaptions(ctx, id, f, ask("language", "en"), ""))
-			}
-		case "Set thumbnail":
-			if f := ask("image file", ""); f != "" {
-				report(yt.SetThumbnail(ctx, id, f))
-			}
-		case "Add to playlist":
-			pls, err := yt.Playlists(ctx)
-			if err != nil {
-				report(err)
-				continue
-			}
-			labels := make([]string, len(pls))
-			for i, p := range pls {
-				labels[i] = p.Title
-			}
-			if i := pick("Playlist", labels); i >= 0 {
-				report(yt.AddToPlaylist(ctx, pls[i].ID, id))
-			}
-		case "Delete":
-			if confirmTitle(v) {
-				if err := yt.Delete(ctx, id); err != nil {
-					return err
-				}
-				fmt.Println("deleted")
-				return nil
-			}
-			fmt.Println("not deleted")
-		default:
-			return nil
+		m.logView.SetHeight(min(len(m.logs), max(3, mh-6)))
+		m.logView.SetContent(strings.Join(m.logs, "\n"))
+		m.logView.GotoBottom()
+		return m, nil
+
+	case spinner.TickMsg:
+		var cmd tea.Cmd
+		m.spin, cmd = m.spin.Update(msg)
+		return m, cmd
+
+	case taskDoneMsg:
+		m.running, m.taskErr = false, msg.err
+		return m, nil
+
+	case homeMsg:
+		m.home = homeData(msg)
+		return m, nil
+
+	case videosMsg:
+		if msg.err != nil {
+			return m, m.fail("Loading videos", msg.err)
+		}
+		m.vids = msg.vids
+		m.setVideos()
+		m.scr = scrVideos
+		return m, nil
+
+	case jobsMsg:
+		if msg.err != nil {
+			return m, m.fail("Loading the queue", msg.err)
+		}
+		m.jobs = msg.jobs
+		m.qsel = min(m.qsel, max(0, len(m.jobs)-1))
+		return m, nil
+
+	case videoRefreshed:
+		m.video = msg.v
+		if msg.vids != nil {
+			m.vids = msg.vids
+			m.setVideos()
+		}
+		return m, nil
+
+	case playlistsMsg:
+		if msg.err != nil {
+			return m, m.fail("Loading playlists", msg.err)
+		}
+		return m, m.playlistForm(msg.pls)
+
+	case tea.KeyPressMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
 		}
 	}
+
+	switch m.scr {
+	case scrForm:
+		return m.updateForm(msg)
+	case scrTask:
+		return m.updateTask(msg)
+	case scrPreview:
+		return m.updatePreview(msg)
+	case scrVideos:
+		return m.updateVideos(msg)
+	case scrVideo:
+		return m.updateVideo(msg)
+	case scrQueue:
+		return m.updateQueue(msg)
+	}
+	return m.updateHome(msg)
 }
 
-// pickOr maps "back" to the last option so a switch can treat it like a choice.
-func pickOr(opts []string) int {
-	if i := pick("What now?", opts); i >= 0 {
-		return i
+// updateHome drives the sidebar. Home and Accounts are read-only screens.
+func (m *app) updateHome(msg tea.Msg) (tea.Model, tea.Cmd) {
+	k, ok := msg.(tea.KeyPressMsg)
+	if !ok {
+		return m, nil
 	}
-	return len(opts) - 1
+	switch k.String() {
+	case "up", "k":
+		m.menu = (m.menu - 1 + len(menuItems)) % len(menuItems)
+	case "down", "j":
+		m.menu = (m.menu + 1) % len(menuItems)
+	case "q":
+		return m, tea.Quit
+	case "esc":
+		m.scr, m.menu = scrHome, 0
+	case "r":
+		return m, loadHome(m.dir)
+	case "enter", "right", "l":
+		m.flash = ""
+		return m, m.open(m.menu)
+	}
+	return m, nil
 }
 
-func unescape(s string) string {
-	out := []rune{}
-	r := []rune(s)
-	for i := 0; i < len(r); i++ {
-		if r[i] == '\\' && i+1 < len(r) && r[i+1] == 'n' {
-			out = append(out, '\n')
-			i++
-			continue
-		}
-		out = append(out, r[i])
-	}
-	return string(out)
-}
-
-func tuiPlaylists(ctx context.Context, yt *youtube.Client) error {
-	pls, err := yt.Playlists(ctx)
-	if err != nil {
-		return err
-	}
-	labels := []string{"+ New playlist"}
-	for _, p := range pls {
-		labels = append(labels, fmt.Sprintf("%-9s %s", p.Privacy, p.Title))
-	}
-	i := pick("Playlists", labels)
-	switch {
-	case i < 0:
+func (m *app) open(i int) tea.Cmd {
+	switch menuItems[i] {
+	case "Home":
+		m.scr = scrHome
+		return loadHome(m.dir)
+	case "Schedule this folder":
+		return m.scheduleForm()
+	case "Post to Instagram":
+		return m.igForm()
+	case "Post to LinkedIn":
+		return m.liForm()
+	case "YouTube videos":
+		return m.withYT(m.loadVideos)
+	case "Upload to YouTube":
+		return m.uploadForm()
+	case "Queue":
+		m.scr = scrQueue
+		return loadJobs()
+	case "Accounts":
+		m.scr = scrAccounts
 		return nil
-	case i == 0:
-		t := ask("title", "")
-		if t == "" {
-			return errBack
-		}
-		privs := []string{"public", "unlisted", "private"}
-		id, err := yt.CreatePlaylist(ctx, t, privs[max(0, pick("Visibility", privs))])
-		if err == nil {
-			fmt.Println("created", id)
-		}
-		return err
+	case "Quit":
+		return tea.Quit
 	}
-	fmt.Printf("%s\nhttps://youtube.com/playlist?list=%s\n", pls[i-1].Title, pls[i-1].ID)
-	pause()
 	return nil
+}
+
+func (m *app) resize() {
+	mw, mh := m.mainSize()
+	m.logView.SetWidth(mw - 6)
+	m.logView.SetHeight(max(3, mh-6))
+	if m.vlist.Items() != nil {
+		m.vlist.SetSize(mw-1, mh)
+	}
+	if m.form != nil {
+		m.form = m.form.WithWidth(min(mw-2, 90))
+	}
+}
+
+const sidebarW = 26
+
+// mainSize is the content panel, right of the sidebar.
+func (m *app) mainSize() (int, int) {
+	return max(20, m.w-sidebarW-4), max(5, m.h-3)
+}
+
+func (m *app) View() tea.View {
+	if m.w == 0 {
+		return tea.NewView("")
+	}
+	mw, mh := m.mainSize()
+	header := m.st.title.Render(" postr ") + m.st.muted.Render("  "+shortPath(m.dir))
+	if m.yt != nil {
+		header += m.st.muted.Render("   youtube: " + m.yt.Account)
+	}
+
+	var side strings.Builder
+	for i, it := range menuItems {
+		switch {
+		case i == m.menu && (m.scr == scrHome || m.scr == scrAccounts):
+			side.WriteString(m.st.selected.Render("> "+it) + "\n")
+		case i == m.menu:
+			side.WriteString(m.st.accent.Render("> "+it) + "\n")
+		default:
+			side.WriteString("  " + it + "\n")
+		}
+	}
+	sidebar := m.st.panel.Width(sidebarW).Height(mh).Render(side.String())
+
+	var body string
+	switch m.scr {
+	case scrForm:
+		body = m.st.h1.Render(m.formName) + "\n\n" + m.form.View()
+	case scrTask:
+		body = m.viewTask()
+	case scrPreview:
+		body = m.viewPreview(mw)
+	case scrVideos:
+		body = m.vlist.View()
+	case scrVideo:
+		body = m.viewVideo(mw)
+	case scrQueue:
+		body = m.viewQueue(mw)
+	case scrAccounts:
+		body = m.viewAccounts(mw)
+	default:
+		body = m.viewHome(mw)
+	}
+	main := lipgloss.NewStyle().Width(mw).Height(mh).MaxHeight(mh).PaddingLeft(1).Render(body)
+
+	footer := m.st.muted.Render(" " + m.help())
+	if m.flash != "" {
+		footer = m.st.flash.Render(" "+m.flash) + "  " + footer
+	}
+	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left,
+		header, lipgloss.JoinHorizontal(lipgloss.Top, sidebar, " ", main), footer))
+	v.AltScreen = true
+	v.WindowTitle = "postr"
+	return v
+}
+
+func (m *app) help() string {
+	switch m.scr {
+	case scrForm:
+		return "tab/enter next  shift+tab back  esc cancel"
+	case scrTask:
+		if m.running {
+			return "working...  ctrl+c quits (and stops what's running)"
+		}
+		return "enter/esc continue  up/down scroll"
+	case scrPreview:
+		return "enter go ahead  esc cancel"
+	case scrVideos:
+		return "enter open  / filter  c switch channel  esc back"
+	case scrVideo:
+		return "up/down pick  enter run  esc back"
+	case scrQueue:
+		return "up/down pick  x cancel post  r retry  esc back"
+	}
+	return "up/down move  enter open  r refresh  q quit"
+}
+
+func shortPath(p string) string {
+	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home) {
+		return "~" + strings.TrimPrefix(p, home)
+	}
+	return p
+}
+
+// fail shows an error on the task screen so it can't scroll away unnoticed.
+func (m *app) fail(what string, err error) tea.Cmd {
+	m.scr, m.task, m.running, m.taskErr = scrTask, what, false, err
+	m.taskBack, m.afterOK = scrHome, nil
+	return nil
+}
+
+// --- home ---
+
+type homeData struct {
+	folder   string
+	pending  []string
+	accounts [][]string
+	upcoming [][]string
+}
+
+func loadHome(dir string) tea.Cmd {
+	return func() tea.Msg {
+		var h homeData
+		h.accounts = accountRows()
+		if items, src, err := folder.Load(dir); err != nil {
+			h.folder = "no videos here"
+		} else {
+			h.folder = fmt.Sprintf("%d videos, text from %s", len(items), src)
+			for _, d := range allDests() {
+				if slots, _, err := planFolder(dir, []dest{d}, ""); err == nil {
+					h.pending = append(h.pending, fmt.Sprintf("%-14s %d to go", d.short(), len(slots)))
+				}
+			}
+		}
+		if store, err := queue.Open(); err == nil {
+			jobs, _ := store.List()
+			sort.Slice(jobs, func(a, b int) bool { return jobs[a].At.Before(jobs[b].At) })
+			for _, j := range jobs {
+				if j.Status == queue.Pending && len(h.upcoming) < 6 {
+					h.upcoming = append(h.upcoming, []string{j.At.Local().Format("Mon Jan 02 15:04"),
+						strings.Join(j.Spec.Targets, ","), jobLabel(j)})
+				}
+			}
+		}
+		return homeMsg(h)
+	}
+}
+
+func allDests() []dest {
+	var out []dest
+	yts, _ := youtube.Accounts()
+	for _, x := range yts {
+		out = append(out, dest{"youtube", x.Name})
+	}
+	igs, _ := instagram.Accounts()
+	for _, x := range igs {
+		out = append(out, dest{"instagram", x.Name})
+	}
+	lis, _ := linkedin.Accounts()
+	for _, x := range lis {
+		out = append(out, dest{"linkedin", x.Name})
+	}
+	return out
+}
+
+func accountRows() [][]string {
+	var rows [][]string
+	yts, _ := youtube.Accounts()
+	for _, x := range yts {
+		rows = append(rows, []string{"YouTube", x.Name, or(x.Channel, "?"), "renews itself"})
+	}
+	igs, _ := instagram.Accounts()
+	for _, x := range igs {
+		rows = append(rows, []string{"Instagram", x.Name, x.Username, "until " + day(x.Expires)})
+	}
+	lis, _ := linkedin.Accounts()
+	for _, x := range lis {
+		login := "until " + day(x.Expires)
+		if time.Until(x.Expires) < 7*24*time.Hour {
+			login += " (renew)"
+		}
+		rows = append(rows, []string{"LinkedIn", x.Name, or(x.Label, x.Author), login})
+	}
+	return rows
+}
+
+func (m *app) viewHome(mw int) string {
+	var b strings.Builder
+	b.WriteString(m.st.h1.Render("This folder") + "  " + m.st.muted.Render(filepath.Base(m.dir)) + "\n")
+	b.WriteString(m.home.folder + "\n")
+	for _, p := range m.home.pending {
+		b.WriteString(m.st.muted.Render("  "+p) + "\n")
+	}
+	b.WriteString("\n" + m.st.h1.Render("Up next") + "\n")
+	if len(m.home.upcoming) == 0 {
+		b.WriteString(m.st.muted.Render("nothing queued for Instagram or LinkedIn") + "\n")
+	} else {
+		b.WriteString(m.table([]string{"WHEN", "TO", "POST"}, m.home.upcoming, mw) + "\n")
+		if ok, known := daemonRunning(); known && !ok {
+			b.WriteString(m.st.warn.Render("The scheduler isn't running, so these won't go out. Run: postr daemon install") + "\n")
+		}
+	}
+	b.WriteString("\n" + m.st.h1.Render("Accounts") + "\n")
+	if len(m.home.accounts) == 0 {
+		b.WriteString("Nothing logged in yet. In a terminal: postr auth youtube|instagram|linkedin --account NAME\n")
+	} else {
+		b.WriteString(m.table([]string{"", "ACCOUNT", "POSTS AS", "LOGIN"}, m.home.accounts, mw))
+	}
+	return b.String()
+}
+
+func (m *app) viewAccounts(mw int) string {
+	rows := accountRows()
+	var b strings.Builder
+	b.WriteString(m.st.h1.Render("Accounts") + "\n\n")
+	if len(rows) > 0 {
+		b.WriteString(m.table([]string{"", "ACCOUNT", "POSTS AS", "LOGIN"}, rows, mw) + "\n\n")
+	}
+	b.WriteString(m.st.muted.Render("Add or refresh a login from a normal terminal (it prints a browser link):") + "\n")
+	b.WriteString("  postr auth youtube --account NAME\n")
+	b.WriteString("  postr auth instagram --account NAME\n")
+	b.WriteString("  postr auth linkedin --account me\n")
+	b.WriteString("  postr auth linkedin --org --account COMPANY\n")
+	return b.String()
 }

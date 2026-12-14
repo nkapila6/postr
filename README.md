@@ -4,7 +4,7 @@
 
 Schedule posts to YouTube, Instagram and LinkedIn from the terminal. Point it at a folder of clips, pick a cadence, and it posts each one at its slot with the right title, caption and tags for each platform.
 
-One Go binary, standard library only. Several accounts per platform, so your personal channel, a podcast and a company page can all live side by side.
+One Go binary. The API clients are standard library; the interactive app uses Charm's Bubble Tea, Lip Gloss and Huh. Several accounts per platform, so your personal channel, a podcast and a company page can all live side by side.
 
 ## Install
 
@@ -70,9 +70,17 @@ LinkedIn logins last 60 days with no automatic renewal; postr warns you a few da
 
 `postr accounts` shows everything you're logged in to.
 
-## The menu
+## The app
 
-Run `postr` with no arguments for an arrow-key menu: schedule the folder you're in, post to Instagram or LinkedIn, upload, browse and edit YouTube videos (reschedule, publish, captions, thumbnails, playlists, comments), see the queue and your accounts.
+Run `postr` with no arguments for a full-screen app. A sidebar on the left, and:
+
+- **Home**: what's in the folder you're in, how many clips each account still has to post, what's queued next, and your logins.
+- **Schedule this folder**: tick accounts and clips, pick how often and when to start, then check the timeline before anything goes out.
+- **Post to Instagram / LinkedIn**: a form with a proper multi-line editor for the caption.
+- **YouTube videos**: a filterable list (`/`) with status, length and views. Open one to edit its text, change visibility, publish, reschedule, read and reply to comments, add captions, a thumbnail or a playlist, or delete it.
+- **Queue**: Instagram and LinkedIn posts waiting for their time. `x` cancels one, `r` retries a failed one.
+
+Logging in stays on the command line (`postr auth ...`), since it prints a link and waits for the browser.
 
 ## Scheduling a folder
 
