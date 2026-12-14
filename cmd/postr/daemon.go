@@ -37,7 +37,11 @@ func cmdDaemon(args []string) error {
 		if err != nil {
 			return err
 		}
-		exe, _ = filepath.EvalSymlinks(exe)
+		// Homebrew's Cellar path changes with every upgrade and the old one is
+		// cleaned up, so keep the stable bin/ link for a brew install
+		if real, err := filepath.EvalSymlinks(exe); err == nil && !strings.Contains(real, "/Cellar/") {
+			exe = real
+		}
 		if strings.Contains(exe, "go-build") {
 			return errors.New("this is a temporary `go run` binary; build one first: go build -o ~/.local/bin/postr ./cmd/postr")
 		}
