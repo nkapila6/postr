@@ -373,7 +373,17 @@ func loadJobs() tea.Msg {
 		return jobsMsg{nil, err}
 	}
 	jobs, err := store.List()
-	sort.SliceStable(jobs, func(a, b int) bool { return jobs[a].At.After(jobs[b].At) })
+	// waiting posts soonest first, then what's finished, latest first
+	sort.SliceStable(jobs, func(a, b int) bool {
+		pa, pb := jobs[a].Status == queue.Pending, jobs[b].Status == queue.Pending
+		if pa != pb {
+			return pa
+		}
+		if pa {
+			return jobs[a].At.Before(jobs[b].At)
+		}
+		return jobs[a].At.After(jobs[b].At)
+	})
 	return jobsMsg{jobs, err}
 }
 
@@ -390,27 +400,44 @@ func jobState(j *queue.Job) string {
 }
 
 func (m *app) viewQueue(mw, mh int) string {
-	head := m.st.section.Render("Queue") + "  " + m.st.muted.Render("Instagram and LinkedIn posts waiting for their time, newest first")
-	if ok, known := daemonRunning(); known && !ok {
+	head := m.st.section.Render("Queue") + "  " + m.st.muted.Render("Instagram and LinkedIn posts waiting for their time, soonest first, then what's done")
+	if ok, known := m.scheduler(); known && !ok {
 		head += "\n" + m.st.warn.Render("The scheduler is off, so nothing here will go out. Turn it on in Accounts (6, then i), or g to post what's due now.")
 	}
 	if len(m.jobs) == 0 {
 		return head + "\n\n" + m.st.muted.Render("empty")
 	}
+	// the day shows once, on its first post, so the table reads in groups
 	rows := make([][]string, len(m.jobs))
+	last := ""
 	for i, j := range m.jobs {
-		rows[i] = []string{jobState(j), when(j.At), strings.Join(j.Spec.Targets, ","), jobLabel(j)}
+		day := j.At.Local().Format("Mon Jan 02")
+		if dayKey(j.At) == dayKey(time.Now()) {
+			day = "today"
+		} else if dayKey(j.At) == dayKey(time.Now().AddDate(0, 0, 1)) {
+			day = "tomorrow"
+		}
+		if day == last && (i == 0 || (m.jobs[i-1].Status == queue.Pending) == (j.Status == queue.Pending)) {
+			day = ""
+		} else {
+			last = day
+		}
+		rows[i] = []string{day, j.At.Local().Format("15:04"), rel(j.At), jobState(j), strings.Join(j.Spec.Targets, ","), jobLabel(j)}
 	}
-	out := head + "\n\n" + m.rowsView([]string{"STATE", "WHEN", "TO", "POST"}, rows, mw, mh-5,
+	tw := mw - m.previewW(mw)
+	table := m.rowsView([]string{"DAY", "TIME", "", "STATE", "TO", "POST"}, rows, tw, mh-5,
 		func(r, c int) color.Color {
 			switch c {
 			case 0:
-				return m.stateColor(rows[r][0])
-			case 2:
+				return m.st.accentC
+			case 3:
+				return m.stateColor(rows[r][3])
+			case 4:
 				return m.st.platformColor(m.jobs[r].Spec.Targets[0])
 			}
 			return nil
 		})
+	out := head + "\n\n" + m.withPreview(table, m.thumbFor(jobThumb(m.jobs[min(m.sel[tabQueue], len(m.jobs)-1)])), mw)
 	if j := m.jobs[min(m.sel[tabQueue], len(m.jobs)-1)]; len(j.Errors) > 0 {
 		out += "\n" + m.st.bad.Render(oneLine(detail(j), mw-4))
 	}
@@ -437,6 +464,14 @@ func (m *app) keyQueue(key string) tea.Cmd {
 	case "t":
 		if j != nil {
 			return m.retryJob(j)
+		}
+	case "c":
+		if j != nil && j.Status != queue.Done {
+			return m.changeTime(j)
+		}
+	case "p":
+		if j != nil {
+			return m.postAgain(j)
 		}
 	case "g":
 		return m.runDue()
@@ -472,7 +507,7 @@ func (m *app) jobDetail(j *queue.Job) {
 	if s.YouTube != nil {
 		body = append(body, "YouTube ("+s.YouTube.Account+"): "+s.YouTube.Title)
 	}
-	m.openDetail(itemDetail{title: jobLabel(j), facts: facts, body: strings.Join(body, "\n\n---\n\n"), actions: jobActions(j),
+	m.openDetail(itemDetail{thumb: jobThumb(j), title: jobLabel(j), facts: facts, body: strings.Join(body, "\n\n---\n\n"), actions: jobActions(j),
 		do: func(a string) tea.Cmd { return m.jobAction(j, a) }})
 }
 

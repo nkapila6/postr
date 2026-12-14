@@ -137,8 +137,17 @@ type app struct {
 	calCH      int
 	calWeeks   int
 	menu       menuState
-	hit        bool // the last click landed on something
-	selectOnly bool // a click selects but doesn't open (right click)
+	pal        palette
+	schedAt    time.Time // when the scheduler state was last checked
+	schedOK    bool
+	schedKnown bool
+	hit        bool           // the last click landed on something
+	selectOnly bool           // a click selects but doesn't open (right click)
+	pending    func() tea.Cmd // what a click opens, run on release unless it became a drag
+	pressX     int
+	pressY     int
+	drag       *dragState
+	weekPer    int
 	rv         review
 
 	imgs    imgMode
@@ -357,11 +366,21 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
+		if m.pal.on {
+			return m, m.palKey(msg)
+		}
 		if m.menu.on {
 			return m, m.menuKey(msg.String())
 		}
+		if s := msg.String(); (s == ":" || s == "ctrl+k") && (m.scr == scrMain || m.scr == scrDetail) &&
+			!(m.tab == tabYT && m.vlist.FilterState() == list.Filtering) {
+			return m, m.openPalette()
+		}
 
 	case tea.MouseClickMsg:
+		if m.pal.on {
+			return m, m.palClick(msg.Mouse())
+		}
 		if m.menu.on {
 			return m, m.menuClick(msg.Mouse())
 		}
@@ -371,6 +390,11 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.click(msg.Mouse())
 	case tea.MouseWheelMsg:
 		return m, m.wheel(msg.Mouse())
+	case tea.MouseMotionMsg:
+		m.dragMove(msg.Mouse())
+		return m, nil
+	case tea.MouseReleaseMsg:
+		return m, m.release(msg.Mouse())
 	}
 
 	switch m.scr {
@@ -623,7 +647,7 @@ func (m *app) View() tea.View {
 	}
 	screen := lipgloss.JoinVertical(lipgloss.Left, append(parts, footer)...)
 	m.placeAnchors(screen)
-	screen = m.withMenu(screen)
+	screen = m.withPalette(m.withMenu(screen))
 	v := tea.NewView(screen)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -665,14 +689,19 @@ func (m *app) header() string {
 		mode = lipgloss.NewStyle().Background(m.st.badC).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Render(" LIVE ")
 	}
 	left += "  " + mode
-	right := m.st.muted.Render("scheduler ")
-	switch ok, known := daemonRunning(); {
+	right := m.nextPost()
+	ok, known := m.scheduler()
+	waiting := m.waiting()
+	switch {
+	case known && !ok && waiting > 0:
+		right += lipgloss.NewStyle().Background(m.st.badC).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).
+			Render(fmt.Sprintf(" scheduler off, %d waiting ", waiting))
 	case ok:
-		right += m.st.ok.Render("on")
+		right += m.st.muted.Render("scheduler ") + m.st.ok.Render("on")
 	case known:
-		right += m.st.warn.Render("off")
+		right += m.st.muted.Render("scheduler ") + m.st.warn.Render("off")
 	default:
-		right += m.st.muted.Render("n/a")
+		right += m.st.muted.Render("scheduler n/a")
 	}
 	right += m.st.muted.Render("   " + version + " ")
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)

@@ -373,7 +373,7 @@ func (m *app) viewPreview(mw int) string {
 	}
 	if other {
 		b.WriteString(m.st.muted.Render("Instagram and LinkedIn wait in the queue; the scheduler posts them while this Mac is on.") + "\n")
-		if ok, known := daemonRunning(); known && !ok {
+		if ok, known := m.scheduler(); known && !ok {
 			b.WriteString(m.st.warn.Render("The scheduler isn't running yet. Afterwards, run: postr daemon install") + "\n")
 		}
 	}

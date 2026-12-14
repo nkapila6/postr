@@ -350,8 +350,10 @@ func (m *app) viewIG(mw, mh int) string {
 			return nil
 		})
 	pic := ""
-	if i := m.sel[tabIG] - len(qd); i >= 0 && i < len(media) {
-		pic = m.thumbFor(media[i].Preview())
+	if i := m.sel[tabIG]; i < len(qd) {
+		pic = m.thumbFor(jobThumb(qd[i]))
+	} else if i-len(qd) < len(media) {
+		pic = m.thumbFor(media[i-len(qd)].Preview())
 	}
 	return head + "\n\n" + m.withPreview(table, pic, mw)
 }

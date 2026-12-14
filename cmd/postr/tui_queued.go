@@ -117,3 +117,39 @@ func (m *app) postAgain(j *queue.Job) tea.Cmd {
 		})
 	}, huh.NewGroup(huh.NewInput().Title("Post at").Description(jobLabel(j)+"\n"+whenHelp).Value(&at).Validate(validWhen)))
 }
+
+// scheduler is daemonRunning, checked at most every 10 seconds: View runs on
+// every mouse move and launchctl isn't free.
+func (m *app) scheduler() (bool, bool) {
+	if time.Since(m.schedAt) > 10*time.Second {
+		m.schedOK, m.schedKnown = daemonRunning()
+		m.schedAt = time.Now()
+	}
+	return m.schedOK, m.schedKnown
+}
+
+func (m *app) waiting() int {
+	n := 0
+	for _, j := range m.jobs {
+		if j.Status == queue.Pending {
+			n++
+		}
+	}
+	return n
+}
+
+// nextPost is the header's "next: who in 3h", the soonest queued post or
+// scheduled video.
+func (m *app) nextPost() string {
+	var at time.Time
+	var who string
+	for _, it := range m.timeline() {
+		if (it.state == "queued" || it.state == "scheduled") && it.at.After(time.Now()) && (at.IsZero() || it.at.Before(at)) {
+			at, who = it.at, it.account
+		}
+	}
+	if at.IsZero() {
+		return ""
+	}
+	return m.st.muted.Render("next ") + m.st.accent.Render(who) + m.st.muted.Render(" "+rel(at)+"   ")
+}

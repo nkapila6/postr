@@ -91,7 +91,7 @@ func agentPlist(exe, logPath string) []byte {
 	// launchd starts with a bare environment, so pass through the few vars postr reads at runtime.
 	// Client secrets aren't needed here: they're saved with the token at auth time.
 	var env strings.Builder
-	for _, k := range []string{"POSTR_HOME", "POSTR_LINKEDIN_VERSION"} {
+	for _, k := range []string{"POSTR_HOME", "POSTR_LINKEDIN_VERSION", "POSTR_NOTIFY"} {
 		if v := os.Getenv(k); v != "" {
 			fmt.Fprintf(&env, "\t\t<key>%s</key><string>%s</string>\n", k, esc(v))
 		}
@@ -118,9 +118,16 @@ func agentPlist(exe, logPath string) []byte {
 
 // desktopNotify shows a macOS notification. Title and message go in as argv,
 // never spliced into the script, so post text can't inject AppleScript.
+// POSTR_NOTIFY=off keeps it to the log.
 func desktopNotify(title, msg string) {
 	log.Printf("%s: %s", title, msg)
+	if os.Getenv("POSTR_NOTIFY") == "off" {
+		return
+	}
 	if runtime.GOOS != "darwin" {
+		if p, err := exec.LookPath("notify-send"); err == nil {
+			exec.Command(p, "--app-name=postr", "postr: "+title, msg).Run()
+		}
 		return
 	}
 	exec.Command("osascript",

@@ -96,6 +96,10 @@ func (m *app) weekStrip(days map[string][]tlItem, mw int) string {
 	out := lipgloss.JoinHorizontal(lipgloss.Top, boxes...)
 	m.anchor("week", out)
 	m.weekW = w
+	m.weekPer = 1
+	if inner < 24 {
+		m.weekPer = 2
+	}
 	return out
 }
 

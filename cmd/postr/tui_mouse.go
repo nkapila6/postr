@@ -15,6 +15,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/nkapila6/postr/internal/queue"
 )
 
 var mouseAnsiRe = regexp.MustCompile(`\x1b\[[0-9;:?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b_[^\x1b]*\x1b\\`)
@@ -106,6 +107,12 @@ func (m *app) click(ms tea.Mouse) tea.Cmd {
 	if ms.Button != tea.MouseLeft {
 		return nil
 	}
+	m.pending, m.drag = nil, nil
+	if m.scr == scrMain && m.tab == tabHome && !m.selectOnly {
+		if it := m.itemAt(ms); it != nil {
+			m.drag = &dragState{item: *it, x: ms.X, y: ms.Y}
+		}
+	}
 	switch m.scr {
 	case scrDetail:
 		return m.clickDetail(ms)
@@ -154,7 +161,7 @@ func (m *app) click(ms tea.Mouse) tea.Cmd {
 			idx := m.rowStart + i
 			m.hit = true
 			if idx == m.sel[m.tab] && !m.selectOnly {
-				return m.press("enter")
+				return m.openOnRelease(ms, func() tea.Cmd { return m.press("enter") })
 			}
 			m.sel[m.tab] = idx
 		}
@@ -177,7 +184,7 @@ func (m *app) clickYT(ms tea.Mouse) tea.Cmd {
 	}
 	m.hit = true
 	if idx == m.vlist.Index() && !m.selectOnly {
-		return m.press("enter")
+		return m.openOnRelease(ms, func() tea.Cmd { return m.press("enter") })
 	}
 	m.vlist.Select(idx)
 	return nil
@@ -189,7 +196,8 @@ func (m *app) clickHome(ms tea.Mouse) (tea.Cmd, bool) {
 		if col >= 0 && col < 7 {
 			m.hit = true
 			m.calDay = midnight(time.Now()).AddDate(0, 0, 7*m.weekOff+col)
-			m.openDay(byDay(m.timeline())[dayKey(m.calDay)])
+			day := m.calDay
+			m.openOnRelease(ms, func() tea.Cmd { m.openDay(byDay(m.timeline())[dayKey(day)]); return nil })
 		}
 		return nil, true
 	}
@@ -200,7 +208,7 @@ func (m *app) clickHome(ms tea.Mouse) (tea.Cmd, bool) {
 			d := m.calStart.AddDate(0, 0, (row/m.calCH)*7+col)
 			m.hit = true
 			if d.Equal(midnight(m.calDay)) && !m.selectOnly {
-				m.openDay(byDay(m.timeline())[dayKey(d)])
+				m.openOnRelease(ms, func() tea.Cmd { m.openDay(byDay(m.timeline())[dayKey(d)]); return nil })
 			} else {
 				m.calDay = d
 			}
@@ -220,7 +228,7 @@ func (m *app) clickDetail(ms tea.Mouse) tea.Cmd {
 		return nil
 	}
 	if i == m.dsel {
-		return m.press("enter")
+		return m.openOnRelease(ms, func() tea.Cmd { return m.press("enter") })
 	}
 	m.dsel = i
 	return nil
@@ -259,7 +267,10 @@ func (m *app) contextMenu(ms tea.Mouse) tea.Cmd {
 	m.hit, m.selectOnly = false, true
 	cmd := m.click(tea.Mouse{X: ms.X, Y: ms.Y, Button: tea.MouseLeft})
 	m.selectOnly = false
-	if m.scr == scrMain {
+	if m.pending != nil {
+		cmd = tea.Batch(cmd, m.pending())
+		m.pending = nil
+	} else if m.scr == scrMain {
 		if !m.hit {
 			return cmd
 		}
@@ -356,4 +367,123 @@ func (m *app) menuClick(ms tea.Mouse) tea.Cmd {
 		return m.contextMenu(ms)
 	}
 	return nil
+}
+
+// --- open on release, drag to reschedule ---
+
+type dragState struct {
+	item   tlItem
+	x, y   int
+	moving bool
+}
+
+// openOnRelease holds an open until the button comes up, so pressing on a
+// selected post can still turn into a drag.
+func (m *app) openOnRelease(ms tea.Mouse, f func() tea.Cmd) tea.Cmd {
+	m.pending, m.pressX, m.pressY = f, ms.X, ms.Y
+	return nil
+}
+
+func (m *app) dragMove(ms tea.Mouse) {
+	d := m.drag
+	if d == nil || (ms.X == d.x && ms.Y == d.y) {
+		return
+	}
+	d.moving = true
+	m.pending = nil
+	if day, ok := m.dayAt(ms); ok {
+		m.flash = "drop to move " + oneLine(d.item.title, 30) + " to " + day.Format("Mon Jan 02") + d.item.at.Local().Format(" 15:04")
+	} else {
+		m.flash = "drag onto a day to move " + oneLine(d.item.title, 30)
+	}
+}
+
+func (m *app) release(ms tea.Mouse) tea.Cmd {
+	d, open := m.drag, m.pending
+	m.drag, m.pending = nil, nil
+	if d != nil && d.moving {
+		day, ok := m.dayAt(ms)
+		if !ok {
+			m.flash = ""
+			return nil
+		}
+		return m.dropOn(d.item, day)
+	}
+	if open != nil && ms.X == m.pressX && ms.Y == m.pressY {
+		return open()
+	}
+	return nil
+}
+
+// dropOn moves a queued post to another day at the same time of day.
+func (m *app) dropOn(it tlItem, day time.Time) tea.Cmd {
+	if it.job == nil {
+		m.flash = "only posts waiting in postr's queue can be dragged"
+		return nil
+	}
+	old := it.job.At.Local()
+	at := time.Date(day.Year(), day.Month(), day.Day(), old.Hour(), old.Minute(), 0, 0, time.Local)
+	if dayKey(at) == dayKey(old) {
+		m.flash = ""
+		return nil
+	}
+	if at.Before(time.Now()) {
+		m.flash = "that time has passed; pick a later day"
+		return nil
+	}
+	m.calDay = midnight(at)
+	return m.queueEdit("moved "+oneLine(it.title, 30)+" from "+old.Format("Mon Jan 02")+" to "+at.Format("Mon Jan 02 15:04"),
+		func(s *queue.Store) error {
+			return s.Edit(it.job.ID, func(j *queue.Job) error {
+				j.At, j.NextTry = at, time.Time{}
+				return nil
+			})
+		})
+}
+
+// dayAt is the day under the pointer in the week strip or month calendar.
+func (m *app) dayAt(ms tea.Mouse) (time.Time, bool) {
+	if y, ok := m.at("week"); ok && !m.homeCal && ms.Y >= y && ms.Y < y+7 && m.weekW > 0 {
+		if col := (ms.X - 1) / m.weekW; col >= 0 && col < 7 {
+			return midnight(time.Now()).AddDate(0, 0, 7*m.weekOff+col), true
+		}
+	}
+	if y, ok := m.at("cal"); ok && m.homeCal && m.calCW > 0 {
+		row, col := ms.Y-(y+2), (ms.X-1)/m.calCW
+		if row >= 0 && col >= 0 && col < 7 && row/m.calCH < m.calWeeks {
+			return m.calStart.AddDate(0, 0, (row/m.calCH)*7+col), true
+		}
+	}
+	return time.Time{}, false
+}
+
+// itemAt is the post under the pointer on Home: a list row, a line in a
+// week box, or a title in a calendar day.
+func (m *app) itemAt(ms tea.Mouse) *tlItem {
+	items := m.timeline()
+	if y, ok := m.at("rows"); ok && !m.homeCal {
+		if i := ms.Y - (y + 3); i >= 0 && i < m.rowN && m.rowStart+i < len(items) {
+			return &items[m.rowStart+i]
+		}
+	}
+	day, ok := m.dayAt(ms)
+	if !ok {
+		return nil
+	}
+	its := byDay(items)[dayKey(day)]
+	var idx int
+	if m.homeCal {
+		y, _ := m.at("cal")
+		idx = (ms.Y-(y+2))%m.calCH - 2 // day number, dots, then titles
+	} else {
+		y, _ := m.at("week")
+		idx = (ms.Y - y - 2) / max(1, m.weekPer) // border, day name, then posts
+		if ms.Y-y-2 < 0 {
+			idx = -1
+		}
+	}
+	if idx < 0 || idx >= len(its) {
+		return nil
+	}
+	return &its[idx]
 }

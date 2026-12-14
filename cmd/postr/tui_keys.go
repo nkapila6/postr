@@ -21,7 +21,7 @@ func (m *app) tabKeys() []kb {
 	case tabLI:
 		return []kb{{"enter", "open post"}, {"n", "new post"}, {"d", "delete post"}, {"o", "pages you admin"}}
 	case tabQueue:
-		return []kb{{"enter", "open job"}, {"x", "cancel job"}, {"t", "retry job"},
+		return []kb{{"enter", "open job"}, {"x", "cancel job"}, {"t", "retry job"}, {"c", "change time"}, {"p", "post again"},
 			{"g", "post what's due now"}, {"f", "post a spec file"}}
 	case tabAccounts:
 		return []kb{{"a", "add account"}, {"enter", "log in again"}, {"i", "scheduler on"},
@@ -45,7 +45,7 @@ func (m *app) navKeys() []kb {
 	if !m.dry {
 		mode = kb{"D", "back to dry run"}
 	}
-	return append(k, kb{"w", "open the post in the browser"}, kb{"S", "schedule this folder"}, mode, kb{"j/k", "down / up"}, kb{"r", "refresh"}, kb{"?", "hide keys"}, kb{"q", "quit"})
+	return append(k, kb{":", "search everything"}, kb{"w", "open the post in the browser"}, kb{"S", "schedule this folder"}, mode, kb{"j/k", "down / up"}, kb{"r", "refresh"}, kb{"?", "hide keys"}, kb{"q", "quit"})
 }
 
 // whichKeyHeight is how many rows the panel takes, so the body can shrink to fit.

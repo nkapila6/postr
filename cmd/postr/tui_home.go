@@ -136,6 +136,7 @@ type tlItem struct {
 	at                       time.Time
 	platform, account, state string
 	title, stats, url        string
+	job                      *queue.Job // set for queued posts, which can be dragged
 	open                     func()
 }
 
@@ -201,7 +202,7 @@ func (m *app) timeline() []tlItem {
 		who, _, _ := strings.Cut(jobLabel(j), ": ")
 		_, text, _ := strings.Cut(jobLabel(j), ": ")
 		it := tlItem{at: j.At, platform: strings.Join(j.Spec.Targets, ","), account: who, state: state,
-			title: text, open: func() { m.jobDetail(j) }}
+			title: text, job: j, open: func() { m.jobDetail(j) }}
 		if j.Status == queue.Failed {
 			past = append(past, it) // failures stay visible at the top of the recent list
 			continue
@@ -242,7 +243,11 @@ func (m *app) stateColor(s string) color.Color {
 func (m *app) viewHome(mw, mh int) string {
 	h := m.home
 	var b strings.Builder
-	cw := max(18, (mw-6)/3)
+	cards := 3
+	if mw >= 110 {
+		cards = 4
+	}
+	cw := max(18, (mw-2*cards)/cards)
 
 	clips, src := "none", "no clips in this folder"
 	if h.clips > 0 {
@@ -274,7 +279,8 @@ func (m *app) viewHome(mw, mh int) string {
 	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top,
 		m.card("this folder: "+filepath.Base(m.dir), clips, src, m.st.accentC, cw), " ",
 		m.card("queue", fmt.Sprintf("%d waiting", up), qsmall, qc, cw), " ",
-		m.card("accounts", fmt.Sprintf("%d logged in", len(h.accounts)), accLine, m.st.accentC, cw)) + "\n")
+		m.card("accounts", fmt.Sprintf("%d logged in", len(h.accounts)), accLine, m.st.accentC, cw), " ",
+		m.sparkCard(cw, cards == 4)) + "\n")
 
 	items := m.timeline()
 	days := byDay(items)
@@ -418,7 +424,7 @@ func (m *app) viewAccounts(mw int) string {
 	}
 
 	b.WriteString("\n" + m.st.section.Render("Scheduler") + "  ")
-	switch ok, known := daemonRunning(); {
+	switch ok, known := m.scheduler(); {
 	case ok:
 		b.WriteString(m.st.ok.Render("on") + m.st.muted.Render("  posts queued Instagram and LinkedIn posts on time, starts at login") + "\n")
 	case known:

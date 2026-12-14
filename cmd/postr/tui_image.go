@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/nkapila6/postr/internal/queue"
 )
 
 type imgMode int
@@ -118,10 +120,26 @@ func fetchThumb(ctx context.Context, url string) tea.Cmd {
 				}
 			}
 		})
-		sum := sha1.Sum([]byte(url))
+		key := url
+		if local, ok := strings.CutPrefix(url, "file://"); ok {
+			st, err := os.Stat(local)
+			if err != nil {
+				return thumbMsg{url: url, err: err}
+			}
+			key += st.ModTime().String() // a re-cut video gets a new picture
+		}
+		sum := sha1.Sum([]byte(key))
 		path := filepath.Join(dir, hex.EncodeToString(sum[:]))
 		data, err := os.ReadFile(path)
-		if err != nil {
+		if local, ok := strings.CutPrefix(url, "file://"); ok && err != nil {
+			data, err = localPicture(ctx, local)
+			if err != nil {
+				return thumbMsg{url: url, err: err}
+			}
+			if os.MkdirAll(dir, 0o700) == nil {
+				os.WriteFile(path, data, 0o600)
+			}
+		} else if err != nil {
 			data, err = download(ctx, url)
 			if err != nil {
 				return thumbMsg{url: url, err: err}
@@ -324,10 +342,19 @@ func (m *app) wantThumbs() tea.Cmd {
 		}
 	case m.tab == tabIG:
 		if a, ok := m.curAcct("instagram"); ok {
+			qd := m.queuedFor("instagram", a.name)
 			media := m.igMedia[a.name]
-			for i := m.sel[tabIG]; i < min(len(media), m.sel[tabIG]+3); i++ {
-				urls = append(urls, media[i].Preview())
+			for i := m.sel[tabIG]; i < min(len(qd)+len(media), m.sel[tabIG]+3); i++ {
+				if i < len(qd) {
+					urls = append(urls, jobThumb(qd[i]))
+				} else {
+					urls = append(urls, media[i-len(qd)].Preview())
+				}
 			}
+		}
+	case m.tab == tabQueue:
+		for i := m.sel[tabQueue]; i < min(len(m.jobs), m.sel[tabQueue]+3); i++ {
+			urls = append(urls, jobThumb(m.jobs[i]))
 		}
 	}
 	var cmds []tea.Cmd
@@ -358,4 +385,47 @@ func (m *app) withPreview(list, pic string, mw int) string {
 		return list
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, list, "  ", pic)
+}
+
+// localPicture reads a picture from disk, or for a video grabs a frame with
+// ffmpeg. ffmpeg is optional: without it queued videos just have no picture.
+func localPicture(ctx context.Context, path string) ([]byte, error) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".jpg", ".jpeg", ".png", ".gif":
+		return os.ReadFile(path)
+	}
+	ff, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return nil, fmt.Errorf("no ffmpeg for video pictures")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	// a second in skips black first frames and title fades
+	out, err := exec.CommandContext(ctx, ff, "-v", "error", "-ss", "1", "-i", path,
+		"-frames:v", "1", "-vf", "scale=480:-2", "-f", "image2", "-c:v", "png", "pipe:1").Output()
+	if err != nil || len(out) == 0 {
+		return nil, fmt.Errorf("ffmpeg: no frame from %s", filepath.Base(path))
+	}
+	return out, nil
+}
+
+// jobThumb is the picture key for a queued post's media.
+func jobThumb(j *queue.Job) string {
+	s := j.Spec
+	var media string
+	switch {
+	case s.Instagram != nil && len(s.Instagram.Carousel) > 0:
+		media = s.Instagram.Carousel[0]
+	case s.Instagram != nil:
+		media = s.Instagram.Media
+	case s.LinkedIn != nil:
+		media = s.LinkedIn.Media
+	}
+	if media == "" || strings.Contains(media, "://") {
+		return media
+	}
+	if abs, err := filepath.Abs(expandHome(media)); err == nil {
+		return "file://" + abs
+	}
+	return ""
 }
