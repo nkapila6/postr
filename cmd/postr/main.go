@@ -64,6 +64,9 @@ const usage = `postr - schedule posts to YouTube, Instagram and LinkedIn from th
   postr daemon install|uninstall|status     the scheduler at login (macOS)
   postr post FILE [--now] [--dry-run]       publish a JSON post spec (several platforms at once)
 
+  postr backup export FILE [--no-tokens]    everything, encrypted with a passphrase, for another machine
+  postr backup import FILE [--with-queue] [--force] [--dry-run]
+
 Every yt, ig and li command takes -a NAME to pick the account when you have more than one.
 
 env:
@@ -75,6 +78,7 @@ env:
   POSTR_NO_BROWSER    print login links instead of opening a browser
   POSTR_TOKEN_STORE   "file" to keep tokens in files instead of the macOS Keychain
   POSTR_HOME          state dir (default ~/.config/postr)
+  POSTR_BACKUP_PASSPHRASE   for scripted backups; otherwise it's asked for, hidden
 `
 
 // set at release time with -ldflags "-X main.version=v0.1.0"
@@ -128,6 +132,8 @@ func dispatch(ctx context.Context, args []string) error {
 		return cmdScheduleAll(ctx, rest)
 	case "accounts":
 		return printAllAccounts()
+	case "backup":
+		return cmdBackup(rest)
 	case "li":
 		return cmdLI(ctx, rest)
 	case "help", "-h", "--help":

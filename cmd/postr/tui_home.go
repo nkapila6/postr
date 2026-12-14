@@ -464,6 +464,10 @@ func (m *app) keyAccounts(key string) tea.Cmd {
 			Affirmative("Turn off").Negative("Keep on").Value(&yes)))
 	case "g":
 		return m.runDue()
+	case "b":
+		return m.backupForm()
+	case "B":
+		return m.restoreForm()
 	case "l":
 		return m.run("Scheduler log", scrMain, func() error {
 			home, _ := os.UserHomeDir()

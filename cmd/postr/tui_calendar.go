@@ -89,7 +89,7 @@ func (m *app) weekStrip(days map[string][]tlItem, mw int) string {
 			body = append(body, m.st.muted.Render("nothing"))
 		}
 		box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border).
-			Width(w).Height(lines + 3).MaxHeight(lines + 3).Padding(0, 1).
+			Width(w).Height(lines+3).MaxHeight(lines+3).Padding(0, 1).
 			Render(hs.Render(d.Format("Mon 02")) + "\n" + strings.Join(body, "\n"))
 		boxes = append(boxes, box)
 	}

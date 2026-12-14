@@ -25,7 +25,8 @@ func (m *app) tabKeys() []kb {
 			{"g", "post what's due now"}, {"f", "post a spec file"}}
 	case tabAccounts:
 		return []kb{{"a", "add account"}, {"enter", "log in again"}, {"i", "scheduler on"},
-			{"u", "scheduler off"}, {"g", "post what's due now"}, {"l", "scheduler log"}}
+			{"u", "scheduler off"}, {"g", "post what's due now"}, {"l", "scheduler log"},
+			{"b", "back up to a file"}, {"B", "restore a backup"}}
 	}
 	if m.homeCal {
 		return []kb{{"arrows", "move day"}, {"< >", "month"}, {"t", "today"}, {"enter", "open the day"},

@@ -76,6 +76,17 @@ LinkedIn logins last 60 days with no automatic renewal; postr warns you a few da
 
 `postr accounts` shows everything you're logged in to.
 
+## Moving to another machine
+
+```sh
+postr backup export ~/postr.backup         # asks for a passphrase twice
+postr backup import ~/postr.backup         # on the new machine
+```
+
+The file holds your logins (pulled out of the Keychain), the YouTube `client_secret.json`, the queue and the post history, encrypted with AES-256-GCM under a key from your passphrase (PBKDF2-SHA256, 600k rounds). It can post to every account in it, so treat it like a password. `--no-tokens` leaves the logins out and keeps only the account names; you log in again on the new machine.
+
+Import puts the logins into the new machine's Keychain and skips anything already set up there (`--force` replaces it). It leaves the queue out unless you pass `--with-queue`, since two machines running the scheduler would post everything twice. `--dry-run` shows what it would do. In the app it's `b` and `B` on Accounts.
+
 ## The app
 
 Run `postr` with no arguments. Tabs along the top, switch with `1`-`6`, `tab`, or a click:

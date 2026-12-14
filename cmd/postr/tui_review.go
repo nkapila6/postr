@@ -49,6 +49,8 @@ type review struct {
 	dry   func(ctx context.Context) []check
 	edit  func() tea.Cmd
 	back  screen
+	// local changes only this machine, so DRY RUN doesn't hold it back
+	local bool
 
 	checked  bool
 	checking bool
@@ -97,7 +99,7 @@ func (m *app) updateReview(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "D":
 			m.dry = !m.dry
 		case "enter":
-			if m.dry {
+			if m.dry && !m.rv.local {
 				return m, m.dryRun()
 			}
 			if m.rv.checking {
@@ -149,7 +151,7 @@ func (m *app) viewReview(mw int) string {
 		default:
 			b.WriteString(m.st.ok.Render(" Looks good. enter sends it.") + "\n")
 		}
-	case m.dry:
+	case m.dry && !r.local:
 		b.WriteString(m.st.warn.Render(" DRY RUN is on: enter only checks. D turns it off to send for real.") + "\n")
 	}
 	return b.String()
@@ -157,7 +159,9 @@ func (m *app) viewReview(mw int) string {
 
 func (m *app) reviewHelp() string {
 	parts := []string{}
-	if m.dry {
+	if m.rv.local {
+		parts = append(parts, "enter go ahead")
+	} else if m.dry {
 		parts = append(parts, "enter/d dry run", "D go live")
 	} else {
 		parts = append(parts, "enter send", "d dry run", "D dry-run mode")
