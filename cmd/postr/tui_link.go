@@ -63,8 +63,11 @@ func (m *app) selectedURL() string {
 			return rows[i-len(qd)].url
 		}
 	case tabQueue:
-		if i < len(m.jobs) {
-			return jobURL(m.jobs[i])
+		if rows := m.queueRows(); i < len(rows) {
+			if rows[i].vid != nil {
+				return "https://youtu.be/" + rows[i].vid.ID
+			}
+			return jobURL(rows[i].job)
 		}
 	}
 	return ""

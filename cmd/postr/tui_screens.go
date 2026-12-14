@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"io"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -427,28 +428,35 @@ func jobState(j *queue.Job) string {
 }
 
 func (m *app) viewQueue(mw, mh int) string {
-	head := m.st.section.Render("Queue") + "  " + m.st.muted.Render("Instagram and LinkedIn posts waiting for their time, soonest first, then what's done")
+	head := m.st.section.Render("Queue") + "  " + m.st.muted.Render("everything waiting, soonest first, then what's done. YouTube rows publish on their own")
 	if ok, known := m.scheduler(); known && !ok {
-		head += "\n" + m.st.warn.Render("The scheduler is off, so nothing here will go out. Turn it on in Accounts (6, then i), or g to post what's due now.")
+		head += "\n" + m.st.warn.Render("The scheduler is off, so Instagram and LinkedIn here won't go out. Turn it on in Accounts (6, then i), or g to post what's due now.")
 	}
-	if len(m.jobs) == 0 {
+	qr := m.queueRows()
+	if len(qr) == 0 {
 		return head + "\n\n" + m.st.muted.Render("empty")
 	}
+	waiting := func(r qrow) bool { return r.vid != nil || r.job.Status == queue.Pending }
 	// the day shows once, on its first post, so the table reads in groups
-	rows := make([][]string, len(m.jobs))
+	rows := make([][]string, len(qr))
 	last := ""
-	for i, j := range m.jobs {
-		day := j.At.Local().Format("Mon Jan 02")
-		if dayKey(j.At) == dayKey(time.Now()) {
+	for i, r := range qr {
+		day := r.at.Local().Format("Mon Jan 02")
+		if dayKey(r.at) == dayKey(time.Now()) {
 			day = "today"
-		} else if dayKey(j.At) == dayKey(time.Now().AddDate(0, 0, 1)) {
+		} else if dayKey(r.at) == dayKey(time.Now().AddDate(0, 0, 1)) {
 			day = "tomorrow"
 		}
-		if day == last && (i == 0 || (m.jobs[i-1].Status == queue.Pending) == (j.Status == queue.Pending)) {
+		if day == last && (i == 0 || waiting(qr[i-1]) == waiting(r)) {
 			day = ""
 		} else {
 			last = day
 		}
+		if r.vid != nil {
+			rows[i] = []string{" ", day, r.at.Local().Format("15:04"), rel(r.at), "on YouTube", "youtube", r.acc + ": " + r.vid.Title}
+			continue
+		}
+		j := r.job
 		mark, state := " ", jobState(j)
 		if m.marked[j.ID] {
 			mark = "●"
@@ -465,34 +473,50 @@ func (m *app) viewQueue(mw, mh int) string {
 			case 0, 1:
 				return m.st.accentC
 			case 4:
-				if rows[r][4] == "paused" {
+				switch rows[r][4] {
+				case "paused":
 					return m.st.warnC
+				case "on YouTube":
+					return m.st.platformColor("youtube")
 				}
 				return m.stateColor(rows[r][4])
 			case 5:
-				return m.st.platformColor(m.jobs[r].Spec.Targets[0])
+				return m.st.platformColor(strings.Split(rows[r][5], ",")[0])
 			}
 			return nil
 		})
-	out := head + "\n\n" + m.withPreview(table, m.thumbFor(jobThumb(m.jobs[min(m.sel[tabQueue], len(m.jobs)-1)])), mw)
-	if j := m.jobs[min(m.sel[tabQueue], len(m.jobs)-1)]; len(j.Errors) > 0 {
+	sel := qr[min(m.sel[tabQueue], len(qr)-1)]
+	out := head + "\n\n" + m.withPreview(table, m.thumbFor(qThumb(sel)), mw)
+	if j := sel.job; j != nil && len(j.Errors) > 0 {
 		out += "\n" + m.st.bad.Render(oneLine(detail(j), mw-4))
 	}
 	return out
 }
 
+func qThumb(r qrow) string {
+	if r.vid != nil {
+		return r.vid.Thumbnail
+	}
+	return jobThumb(r.job)
+}
+
 func (m *app) keyQueue(key string) tea.Cmd {
-	if m.moveSel(key, len(m.jobs)) {
+	qr := m.queueRows()
+	if m.moveSel(key, len(qr)) {
 		return nil
 	}
 	var j *queue.Job
-	if len(m.jobs) > 0 {
-		j = m.jobs[m.sel[tabQueue]]
+	if i := m.sel[tabQueue]; i < len(qr) {
+		j = qr[i].job
+		if j == nil && slices.Contains([]string{"x", "d", "delete", "t", "c", "p", "P"}, key) {
+			m.flash = "YouTube publishes that one by itself. enter opens it, where you can change it"
+			return nil
+		}
 	}
 	switch key {
 	case "enter":
-		if j != nil {
-			m.jobDetail(j)
+		if i := m.sel[tabQueue]; i < len(qr) {
+			m.openQRow(qr[i])
 		}
 	case "x", "d", "delete":
 		if j != nil {

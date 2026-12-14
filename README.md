@@ -55,6 +55,7 @@ Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The keys for each
 | ctrl+z | undo the last queue change |
 
 **Queue**
+- shows everything coming up, including YouTube's scheduled videos (read-only, enter opens them to reschedule)
 - `c` change time, `t` retry, `p` post again, `x` cancel
 - space marks posts, `*` marks all of one account's, `m` moves them by `1d`, `-12h`...
 - `A` lines posts up with the same clip on another platform

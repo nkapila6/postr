@@ -115,33 +115,36 @@ func (m *app) targets() []*queue.Job {
 			out = append(out, j)
 		}
 	}
-	if len(out) == 0 && m.sel[tabQueue] < len(m.jobs) {
-		out = append(out, m.jobs[m.sel[tabQueue]])
+	if j := m.selJob(); len(out) == 0 && j != nil {
+		out = append(out, j)
 	}
 	return out
 }
 
 func (m *app) toggleMark() {
-	if m.sel[tabQueue] >= len(m.jobs) {
+	j := m.selJob()
+	if j == nil {
+		m.flash = "YouTube publishes that one by itself, so it can't be marked"
 		return
 	}
 	if m.marked == nil {
 		m.marked = map[string]bool{}
 	}
-	id := m.jobs[m.sel[tabQueue]].ID
+	id := j.ID
 	m.marked[id] = !m.marked[id]
 	if !m.marked[id] {
 		delete(m.marked, id)
 	}
-	m.sel[tabQueue] = min(len(m.jobs)-1, m.sel[tabQueue]+1)
+	m.sel[tabQueue] = min(len(m.queueRows())-1, m.sel[tabQueue]+1)
 }
 
 // markAccount marks every waiting post of the selected post's account.
 func (m *app) markAccount() {
-	if m.sel[tabQueue] >= len(m.jobs) {
+	j := m.selJob()
+	if j == nil {
 		return
 	}
-	accts := m.jobs[m.sel[tabQueue]].Accounts()
+	accts := j.Accounts()
 	if m.marked == nil {
 		m.marked = map[string]bool{}
 	}

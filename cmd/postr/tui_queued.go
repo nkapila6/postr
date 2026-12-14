@@ -15,6 +15,7 @@ import (
 	"charm.land/huh/v2"
 	"github.com/nkapila6/postr/internal/folder"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/youtube"
 )
 
 // queuedFor lists jobs still to go out for one account, soonest first.
@@ -152,4 +153,57 @@ func (m *app) nextPost() string {
 		return ""
 	}
 	return m.st.muted.Render("next ") + m.st.accent.Render(who) + m.st.muted.Render(" "+rel(at)+"   ")
+}
+
+// qrow is one Queue tab row: a job postr sends, or a video YouTube will
+// publish by itself (read-only here).
+type qrow struct {
+	job *queue.Job
+	vid *youtube.Video
+	acc string
+	at  time.Time
+}
+
+// queueRows merges YouTube's scheduled videos into the waiting part of the
+// queue, by time. Finished jobs stay at the end.
+func (m *app) queueRows() []qrow {
+	var wait, rest, yt []qrow
+	for _, j := range m.jobs {
+		if j.Status == queue.Pending {
+			wait = append(wait, qrow{job: j, at: j.At})
+		} else {
+			rest = append(rest, qrow{job: j, at: j.At})
+		}
+	}
+	for acc, vids := range m.ytVids {
+		for i := range vids {
+			if v := &vids[i]; v.Scheduled() {
+				t, _ := time.Parse(time.RFC3339, v.PublishAt)
+				yt = append(yt, qrow{vid: v, acc: acc, at: t})
+			}
+		}
+	}
+	all := append(wait, yt...)
+	sort.SliceStable(all, func(a, b int) bool { return all[a].at.Before(all[b].at) })
+	return append(all, rest...)
+}
+
+// selJob is the job under the cursor on the Queue tab, nil on a YouTube row.
+func (m *app) selJob() *queue.Job {
+	rows := m.queueRows()
+	if i := m.sel[tabQueue]; i < len(rows) {
+		return rows[i].job
+	}
+	return nil
+}
+
+func (m *app) openQRow(r qrow) {
+	if r.job != nil {
+		m.jobDetail(r.job)
+		return
+	}
+	if c, err := m.ytClient(r.acc); err == nil {
+		m.yt = c
+		m.openVideo(*r.vid)
+	}
 }

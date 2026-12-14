@@ -358,8 +358,9 @@ func (m *app) wantThumbs() tea.Cmd {
 			}
 		}
 	case m.tab == tabQueue:
-		for i := m.sel[tabQueue]; i < min(len(m.jobs), m.sel[tabQueue]+3); i++ {
-			urls = append(urls, jobThumb(m.jobs[i]))
+		rows := m.queueRows()
+		for i := m.sel[tabQueue]; i < min(len(rows), m.sel[tabQueue]+3); i++ {
+			urls = append(urls, qThumb(rows[i]))
 		}
 	}
 	var cmds []tea.Cmd
