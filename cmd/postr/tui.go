@@ -10,10 +10,7 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
-	"sort"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/spinner"
@@ -22,9 +19,6 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/nkapila6/postr/internal/folder"
-	"github.com/nkapila6/postr/internal/instagram"
-	"github.com/nkapila6/postr/internal/linkedin"
 	"github.com/nkapila6/postr/internal/queue"
 	"github.com/nkapila6/postr/internal/youtube"
 )
@@ -42,17 +36,27 @@ const (
 	scrAccounts
 )
 
-var menuItems = []string{
-	"Home",
-	"Schedule this folder",
-	"Post to Instagram",
-	"Post to LinkedIn",
-	"YouTube videos",
-	"Upload to YouTube",
-	"Queue",
-	"Accounts",
-	"Quit",
+type menuEntry struct{ section, label, platform string }
+
+var menu = []menuEntry{
+	{"", "Home", ""},
+	{"POST", "Schedule this folder", ""},
+	{"POST", "Post to Instagram", "instagram"},
+	{"POST", "Post to LinkedIn", "linkedin"},
+	{"POST", "Upload to YouTube", "youtube"},
+	{"MANAGE", "YouTube videos", "youtube"},
+	{"MANAGE", "Queue", ""},
+	{"MANAGE", "Accounts", ""},
+	{"", "Quit", ""},
 }
+
+var menuItems = func() []string {
+	out := make([]string, len(menu))
+	for i, e := range menu {
+		out[i] = e.label
+	}
+	return out
+}()
 
 // messages
 type (
@@ -115,6 +119,10 @@ type app struct {
 	// queue
 	jobs []*queue.Job
 	qsel int
+
+	// accounts, and the terminal handed to "postr auth"
+	asel    int
+	in, out *os.File
 }
 
 func cmdTUI(ctx context.Context) error {
@@ -147,7 +155,7 @@ func cmdTUI(ctx context.Context) error {
 	}()
 
 	cwd, _ := os.Getwd()
-	m := &app{ctx: ctx, st: newStyles(dark), dir: cwd}
+	m := &app{ctx: ctx, st: newStyles(dark), dir: cwd, in: in, out: out}
 	m.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(m.st.accent))
 	m.logView = viewport.New()
 	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out), tea.WithContext(ctx))
@@ -226,6 +234,9 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case authDoneMsg:
+		return m, m.authDone(msg)
+
 	case playlistsMsg:
 		if msg.err != nil {
 			return m, m.fail("Loading playlists", msg.err)
@@ -251,6 +262,8 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateVideo(msg)
 	case scrQueue:
 		return m.updateQueue(msg)
+	case scrAccounts:
+		return m.updateAccounts(msg)
 	}
 	return m.updateHome(msg)
 }
@@ -330,54 +343,100 @@ func (m *app) View() tea.View {
 		return tea.NewView("")
 	}
 	mw, mh := m.mainSize()
-	header := m.st.title.Render(" postr ") + m.st.muted.Render("  "+shortPath(m.dir))
-	if m.yt != nil {
-		header += m.st.muted.Render("   youtube: " + m.yt.Account)
-	}
 
-	var side strings.Builder
-	for i, it := range menuItems {
-		switch {
-		case i == m.menu && (m.scr == scrHome || m.scr == scrAccounts):
-			side.WriteString(m.st.selected.Render("> "+it) + "\n")
-		case i == m.menu:
-			side.WriteString(m.st.accent.Render("> "+it) + "\n")
-		default:
-			side.WriteString("  " + it + "\n")
-		}
-	}
-	sidebar := m.st.panel.Width(sidebarW).Height(mh).Render(side.String())
-
-	var body string
-	switch m.scr {
-	case scrForm:
-		body = m.st.h1.Render(m.formName) + "\n\n" + m.form.View()
-	case scrTask:
-		body = m.viewTask()
-	case scrPreview:
-		body = m.viewPreview(mw)
-	case scrVideos:
-		body = m.vlist.View()
-	case scrVideo:
-		body = m.viewVideo(mw)
-	case scrQueue:
-		body = m.viewQueue(mw)
-	case scrAccounts:
-		body = m.viewAccounts(mw)
-	default:
-		body = m.viewHome(mw)
-	}
-	main := lipgloss.NewStyle().Width(mw).Height(mh).MaxHeight(mh).PaddingLeft(1).Render(body)
-
+	main := lipgloss.NewStyle().Width(mw).Height(mh).MaxHeight(mh).PaddingLeft(1).Render(m.body(mw))
 	footer := m.st.muted.Render(" " + m.help())
 	if m.flash != "" {
 		footer = m.st.flash.Render(" "+m.flash) + "  " + footer
 	}
 	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left,
-		header, lipgloss.JoinHorizontal(lipgloss.Top, sidebar, " ", main), footer))
+		m.header(), lipgloss.JoinHorizontal(lipgloss.Top, m.sidebar(mh), " ", main), footer))
 	v.AltScreen = true
 	v.WindowTitle = "postr"
 	return v
+}
+
+func (m *app) body(mw int) string {
+	switch m.scr {
+	case scrForm:
+		return m.st.section.Render(m.formName) + "\n\n" + m.form.View()
+	case scrTask:
+		return m.viewTask()
+	case scrPreview:
+		return m.viewPreview(mw)
+	case scrVideos:
+		return m.vlist.View()
+	case scrVideo:
+		return m.viewVideo(mw)
+	case scrQueue:
+		return m.viewQueue(mw)
+	case scrAccounts:
+		return m.viewAccounts(mw)
+	}
+	return m.viewHome(mw)
+}
+
+// header: name and folder on the left, logged-in accounts per platform on the right.
+func (m *app) header() string {
+	left := m.st.title.Render("postr") + m.st.muted.Render("  "+shortPath(m.dir))
+	if m.yt != nil {
+		left += "  " + m.st.dot("youtube") + m.st.muted.Render(" "+m.yt.Account)
+	}
+	count := map[string]int{}
+	for _, a := range m.home.accounts {
+		count[a.platform]++
+	}
+	var chips []string
+	for _, p := range []string{"youtube", "instagram", "linkedin"} {
+		c := lipgloss.NewStyle().Foreground(m.st.platformColor(p))
+		chips = append(chips, c.Render("● "+platformName(p))+m.st.muted.Render(fmt.Sprintf(" %d", count[p])))
+	}
+	right := strings.Join(chips, "   ") + " "
+	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 2 {
+		return left
+	}
+	return left + strings.Repeat(" ", gap) + right
+}
+
+func (m *app) sidebar(mh int) string {
+	var b strings.Builder
+	inner := sidebarW - 4
+	focus := m.scr == scrHome || m.scr == scrAccounts
+	last := ""
+	for i, e := range menu {
+		if e.section != last {
+			if e.section != "" {
+				b.WriteString("\n" + m.st.muted.Bold(true).Render(e.section) + "\n")
+			} else {
+				b.WriteString("\n")
+			}
+			last = e.section
+		}
+		line := m.st.dot(e.platform) + " " + e.label
+		switch {
+		case i == m.menu && focus:
+			b.WriteString(lipgloss.NewStyle().Background(m.st.accentC).Foreground(lipgloss.Color("#FFFFFF")).
+				Bold(true).Width(inner).Render(" "+e.label) + "\n")
+		case i == m.menu:
+			b.WriteString(m.st.selected.Render("▌") + m.st.selected.Render(e.label) + "\n")
+		default:
+			b.WriteString(line + "\n")
+		}
+	}
+	return m.st.panel.Width(sidebarW).Height(mh).Render(strings.TrimPrefix(b.String(), "\n"))
+}
+
+func platformName(p string) string {
+	switch p {
+	case "youtube":
+		return "YouTube"
+	case "instagram":
+		return "Instagram"
+	case "linkedin":
+		return "LinkedIn"
+	}
+	return p
 }
 
 func (m *app) help() string {
@@ -397,6 +456,8 @@ func (m *app) help() string {
 		return "up/down pick  enter run  esc back"
 	case scrQueue:
 		return "up/down pick  x cancel post  r retry  esc back"
+	case scrAccounts:
+		return "up/down pick  a add account  enter log in again  esc back"
 	}
 	return "up/down move  enter open  r refresh  q quit"
 }
@@ -413,119 +474,4 @@ func (m *app) fail(what string, err error) tea.Cmd {
 	m.scr, m.task, m.running, m.taskErr = scrTask, what, false, err
 	m.taskBack, m.afterOK = scrHome, nil
 	return nil
-}
-
-// --- home ---
-
-type homeData struct {
-	folder   string
-	pending  []string
-	accounts [][]string
-	upcoming [][]string
-}
-
-func loadHome(dir string) tea.Cmd {
-	return func() tea.Msg {
-		var h homeData
-		h.accounts = accountRows()
-		if items, src, err := folder.Load(dir); err != nil {
-			h.folder = "no videos here"
-		} else {
-			h.folder = fmt.Sprintf("%d videos, text from %s", len(items), src)
-			for _, d := range allDests() {
-				if slots, _, err := planFolder(dir, []dest{d}, ""); err == nil {
-					h.pending = append(h.pending, fmt.Sprintf("%-14s %d to go", d.short(), len(slots)))
-				}
-			}
-		}
-		if store, err := queue.Open(); err == nil {
-			jobs, _ := store.List()
-			sort.Slice(jobs, func(a, b int) bool { return jobs[a].At.Before(jobs[b].At) })
-			for _, j := range jobs {
-				if j.Status == queue.Pending && len(h.upcoming) < 6 {
-					h.upcoming = append(h.upcoming, []string{j.At.Local().Format("Mon Jan 02 15:04"),
-						strings.Join(j.Spec.Targets, ","), jobLabel(j)})
-				}
-			}
-		}
-		return homeMsg(h)
-	}
-}
-
-func allDests() []dest {
-	var out []dest
-	yts, _ := youtube.Accounts()
-	for _, x := range yts {
-		out = append(out, dest{"youtube", x.Name})
-	}
-	igs, _ := instagram.Accounts()
-	for _, x := range igs {
-		out = append(out, dest{"instagram", x.Name})
-	}
-	lis, _ := linkedin.Accounts()
-	for _, x := range lis {
-		out = append(out, dest{"linkedin", x.Name})
-	}
-	return out
-}
-
-func accountRows() [][]string {
-	var rows [][]string
-	yts, _ := youtube.Accounts()
-	for _, x := range yts {
-		rows = append(rows, []string{"YouTube", x.Name, or(x.Channel, "?"), "renews itself"})
-	}
-	igs, _ := instagram.Accounts()
-	for _, x := range igs {
-		rows = append(rows, []string{"Instagram", x.Name, x.Username, "until " + day(x.Expires)})
-	}
-	lis, _ := linkedin.Accounts()
-	for _, x := range lis {
-		login := "until " + day(x.Expires)
-		if time.Until(x.Expires) < 7*24*time.Hour {
-			login += " (renew)"
-		}
-		rows = append(rows, []string{"LinkedIn", x.Name, or(x.Label, x.Author), login})
-	}
-	return rows
-}
-
-func (m *app) viewHome(mw int) string {
-	var b strings.Builder
-	b.WriteString(m.st.h1.Render("This folder") + "  " + m.st.muted.Render(filepath.Base(m.dir)) + "\n")
-	b.WriteString(m.home.folder + "\n")
-	for _, p := range m.home.pending {
-		b.WriteString(m.st.muted.Render("  "+p) + "\n")
-	}
-	b.WriteString("\n" + m.st.h1.Render("Up next") + "\n")
-	if len(m.home.upcoming) == 0 {
-		b.WriteString(m.st.muted.Render("nothing queued for Instagram or LinkedIn") + "\n")
-	} else {
-		b.WriteString(m.table([]string{"WHEN", "TO", "POST"}, m.home.upcoming, mw) + "\n")
-		if ok, known := daemonRunning(); known && !ok {
-			b.WriteString(m.st.warn.Render("The scheduler isn't running, so these won't go out. Run: postr daemon install") + "\n")
-		}
-	}
-	b.WriteString("\n" + m.st.h1.Render("Accounts") + "\n")
-	if len(m.home.accounts) == 0 {
-		b.WriteString("Nothing logged in yet. In a terminal: postr auth youtube|instagram|linkedin --account NAME\n")
-	} else {
-		b.WriteString(m.table([]string{"", "ACCOUNT", "POSTS AS", "LOGIN"}, m.home.accounts, mw))
-	}
-	return b.String()
-}
-
-func (m *app) viewAccounts(mw int) string {
-	rows := accountRows()
-	var b strings.Builder
-	b.WriteString(m.st.h1.Render("Accounts") + "\n\n")
-	if len(rows) > 0 {
-		b.WriteString(m.table([]string{"", "ACCOUNT", "POSTS AS", "LOGIN"}, rows, mw) + "\n\n")
-	}
-	b.WriteString(m.st.muted.Render("Add or refresh a login from a normal terminal (it prints a browser link):") + "\n")
-	b.WriteString("  postr auth youtube --account NAME\n")
-	b.WriteString("  postr auth instagram --account NAME\n")
-	b.WriteString("  postr auth linkedin --account me\n")
-	b.WriteString("  postr auth linkedin --org --account COMPANY\n")
-	return b.String()
 }
