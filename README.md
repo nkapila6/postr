@@ -2,7 +2,7 @@
 
 # postr
 
-![Home: account stats, charts, where views come from, and what goes out next](assets/home.png)
+![Home: account stats, charts, where views come from, and what goes out next](assets/home-v2.png)
 ![The month calendar](assets/calendar.png)
 
 I cut a podcast into a pile of short clips every week and got tired of uploading each one three times. postr takes a folder of clips and posts them to YouTube, Instagram and LinkedIn on a schedule, with the right text for each. Several accounts per platform are fine.
