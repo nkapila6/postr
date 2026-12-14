@@ -18,6 +18,7 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/nkapila6/postr/internal/config"
 	"github.com/nkapila6/postr/internal/folder"
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/linkedin"
@@ -29,8 +30,9 @@ import (
 
 type acct struct {
 	platform, name, who, login string
-	page                       bool // LinkedIn company page
-	state                      int  // 0 fine, 1 renew soon, 2 expired
+	page                       bool   // LinkedIn company page
+	urn                        string // LinkedIn author
+	state                      int    // 0 fine, 1 renew soon, 2 expired
 }
 
 type homeData struct {
@@ -96,7 +98,7 @@ func accounts() []acct {
 		if x.Page() {
 			who += " (page)"
 		}
-		out = append(out, expiry(acct{platform: "linkedin", name: x.Name, who: who, page: x.Page()}, x.Expires))
+		out = append(out, expiry(acct{platform: "linkedin", name: x.Name, who: who, page: x.Page(), urn: x.Author}, x.Expires))
 	}
 	return out
 }
@@ -124,60 +126,214 @@ func (m *app) card(title, big, small string, c color.Color, w int) string {
 			m.st.muted.Render(small))
 }
 
-func (m *app) viewHome(mw int) string {
+// tlItem is one row of the Home timeline: something coming up or something that went out.
+type tlItem struct {
+	at                       time.Time
+	platform, account, state string
+	title, stats             string
+	open                     func()
+}
+
+// timeline merges every account's posts and the queue, upcoming first.
+func (m *app) timeline() []tlItem {
+	var up, past []tlItem
+	add := func(it tlItem) {
+		if it.at.After(time.Now()) {
+			up = append(up, it)
+		} else {
+			past = append(past, it)
+		}
+	}
+	for acc, vids := range m.ytVids {
+		for _, v := range vids {
+			v, acc := v, acc
+			it := tlItem{platform: "youtube", account: acc, title: v.Title,
+				stats: fmt.Sprintf("%d views", v.Views), state: v.Privacy}
+			if v.Scheduled() {
+				it.state = "scheduled"
+				it.at, _ = time.Parse(time.RFC3339, v.PublishAt)
+			} else {
+				it.at, _ = time.Parse(time.RFC3339, v.Published)
+			}
+			it.open = func() {
+				if c, err := m.ytClient(acc); err == nil {
+					m.yt = c
+					m.openVideo(v)
+				}
+			}
+			add(it)
+		}
+	}
+	for acc, media := range m.igMedia {
+		a := m.findAcct("instagram", acc)
+		for _, x := range media {
+			x := x
+			t, _ := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp)
+			first, _, _ := strings.Cut(x.Caption, "\n")
+			add(tlItem{at: t, platform: "instagram", account: acc, state: "posted", title: first,
+				stats: fmt.Sprintf("%d likes", x.Likes), open: func() { m.igDetail(a, x) }})
+		}
+	}
+	for acc, rows := range m.liRows {
+		a := m.findAcct("linkedin", acc)
+		for _, r := range rows {
+			r := r
+			add(tlItem{at: r.at, platform: "linkedin", account: acc, state: "posted",
+				title: oneLine(r.text, 200), open: func() { m.liDetail(a, r) }})
+		}
+	}
+	for _, j := range m.jobs {
+		if j.Status == queue.Done {
+			continue // shows up as the post itself
+		}
+		j := j
+		state := "queued"
+		if j.Status == queue.Failed {
+			state = "failed"
+		} else if j.Attempts > 0 {
+			state = "retrying"
+		}
+		who, _, _ := strings.Cut(jobLabel(j), ": ")
+		_, text, _ := strings.Cut(jobLabel(j), ": ")
+		it := tlItem{at: j.At, platform: strings.Join(j.Spec.Targets, ","), account: who, state: state,
+			title: text, open: func() { m.jobDetail(j) }}
+		if j.Status == queue.Failed {
+			past = append(past, it) // failures stay visible at the top of the recent list
+			continue
+		}
+		add(it)
+	}
+	sort.SliceStable(up, func(a, b int) bool { return up[a].at.Before(up[b].at) })
+	sort.SliceStable(past, func(a, b int) bool {
+		if (past[a].state == "failed") != (past[b].state == "failed") {
+			return past[a].state == "failed"
+		}
+		return past[a].at.After(past[b].at)
+	})
+	return append(up, past...)
+}
+
+func (m *app) findAcct(p, name string) acct {
+	for _, a := range m.home.accounts {
+		if a.platform == p && a.name == name {
+			return a
+		}
+	}
+	return acct{platform: p, name: name, who: name}
+}
+
+func (m *app) stateColor(s string) color.Color {
+	switch s {
+	case "scheduled", "queued", "waiting":
+		return m.st.accentC
+	case "failed":
+		return m.st.badC
+	case "retrying", "unlisted", "private":
+		return m.st.warnC
+	}
+	return m.st.okC
+}
+
+func (m *app) viewHome(mw, mh int) string {
 	h := m.home
 	var b strings.Builder
 	cw := max(18, (mw-6)/3)
 
 	clips, src := "none", "no clips in this folder"
 	if h.clips > 0 {
-		clips, src = fmt.Sprintf("%d clips", h.clips), "text from "+h.src
+		left := 0
+		for _, n := range h.left {
+			left = max(left, n)
+		}
+		clips, src = fmt.Sprintf("%d clips", h.clips), fmt.Sprintf("%d still to post, s to schedule", left)
 	}
-	sched, schedC := "not running", m.st.warnC
-	if ok, known := daemonRunning(); ok {
-		sched, schedC = "running", m.st.okC
-	} else if !known {
-		sched, schedC = "n/a", m.st.mutedC
+	up, failed := 0, 0
+	for _, j := range m.jobs {
+		switch {
+		case j.Status == queue.Failed:
+			failed++
+		case j.Status == queue.Pending:
+			up++
+		}
 	}
+	qsmall := "Instagram + LinkedIn"
+	qc := m.st.accentC
+	if failed > 0 {
+		qsmall, qc = fmt.Sprintf("%d failed, see Queue (5)", failed), m.st.badC
+	}
+	n := map[string]int{}
+	for _, a := range h.accounts {
+		n[a.platform]++
+	}
+	accLine := fmt.Sprintf("%d YouTube  %d Instagram  %d LinkedIn", n["youtube"], n["instagram"], n["linkedin"])
 	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top,
-		m.card(filepath.Base(m.dir), clips, src, m.st.accentC, cw), " ",
-		m.card("queue", fmt.Sprintf("%d waiting", h.waiting), "Instagram + LinkedIn", m.st.accentC, cw), " ",
-		m.card("scheduler", sched, "posts the queue on time", schedC, cw)) + "\n\n")
+		m.card("this folder: "+filepath.Base(m.dir), clips, src, m.st.accentC, cw), " ",
+		m.card("queue", fmt.Sprintf("%d waiting", up), qsmall, qc, cw), " ",
+		m.card("accounts", fmt.Sprintf("%d logged in", len(h.accounts)), accLine, m.st.accentC, cw)) + "\n")
 
-	if len(h.pending) > 0 {
-		b.WriteString(m.st.section.Render("Left to post from this folder") + "\n")
-		for i, d := range h.pending {
-			n := h.left[i]
-			bar := progress(h.clips-n, h.clips, 20, m.st.platformColor(d.Platform), m.st.lineC)
-			b.WriteString(fmt.Sprintf("  %s %-10s %-16s %s  %s\n", m.st.dot(d.Platform), platformName(d.Platform), d.Account,
-				bar, m.st.muted.Render(fmt.Sprintf("%d of %d to go", n, h.clips))))
+	items := m.timeline()
+	loading := 0
+	for _, v := range m.loading {
+		if v {
+			loading++
 		}
-		b.WriteString("\n")
 	}
-
-	b.WriteString(m.st.section.Render("Up next") + "\n")
-	if len(h.upcoming) == 0 {
-		b.WriteString(m.st.muted.Render("  nothing queued for Instagram or LinkedIn") + "\n")
-	} else {
-		var rows [][]string
-		for _, j := range h.upcoming {
-			rows = append(rows, []string{j.At.Local().Format("Mon Jan 02 15:04"), strings.Join(j.Spec.Targets, ","), jobLabel(j)})
+	head := m.st.section.Render("Everything, all accounts")
+	if loading > 0 {
+		head += "  " + m.spin.View() + m.st.muted.Render(fmt.Sprintf(" loading %d", loading))
+	}
+	var bad []string
+	for k, err := range m.errs {
+		if err != nil {
+			bad = append(bad, k)
 		}
-		b.WriteString(m.table([]string{"WHEN", "TO", "POST"}, rows, mw, tableOpts{sel: -1, color: func(r, c int) color.Color {
-			if c == 1 {
-				return m.st.platformColor(rows[r][1])
+	}
+	if len(bad) > 0 {
+		sort.Strings(bad)
+		head += "  " + m.st.warn.Render("couldn't load "+strings.Join(bad, ", ")+", see Accounts (6)")
+	}
+	b.WriteString(head + "\n")
+	if len(items) == 0 {
+		if len(h.accounts) == 0 {
+			b.WriteString(m.st.warn.Render("Nothing logged in yet. Open Accounts (6) and press a.") + "\n")
+		} else if loading == 0 {
+			b.WriteString(m.st.muted.Render("No posts yet.") + "\n")
+		}
+		return b.String()
+	}
+	rows := make([][]string, len(items))
+	for i, it := range items {
+		rows[i] = []string{when(it.at), "● " + it.account, it.state, oneLine(it.title, 200), it.stats}
+	}
+	b.WriteString(m.rowsView([]string{"WHEN", "ACCOUNT", "STATE", "POST", ""}, rows, mw, mh-7,
+		func(r, c int) color.Color {
+			switch c {
+			case 1:
+				return m.st.platformColor(strings.Split(items[r].platform, ",")[0])
+			case 2:
+				return m.stateColor(items[r].state)
 			}
 			return nil
-		}}) + "\n")
-		if ok, known := daemonRunning(); known && !ok {
-			b.WriteString(m.st.warn.Render("The scheduler isn't running, so these won't go out. Turn it on under Scheduler.") + "\n")
+		}))
+	return b.String()
+}
+
+func (m *app) keyHome(key string) tea.Cmd {
+	items := m.timeline()
+	if m.moveSel(key, len(items)) {
+		return nil
+	}
+	switch key {
+	case "s":
+		return m.scheduleForm()
+	case "n":
+		return m.newPostForm()
+	case "enter":
+		if len(items) > 0 {
+			items[m.sel[tabHome]].open()
 		}
 	}
-
-	if len(h.accounts) == 0 {
-		b.WriteString("\n" + m.st.warn.Render("Nothing logged in yet. Open Accounts and press a.") + "\n")
-	}
-	return b.String()
+	return nil
 }
 
 // progress draws a small bar of done/total.
@@ -207,50 +363,94 @@ func (m *app) acctColors(accs []acct) func(r, c int) color.Color {
 func (m *app) viewAccounts(mw int) string {
 	accs := m.home.accounts
 	var b strings.Builder
-	b.WriteString(m.st.section.Render("Accounts") + "  " + m.st.muted.Render("a add   enter log in again") + "\n\n")
+	b.WriteString(m.st.section.Render("Accounts") + "  " + m.st.muted.Render("a add   enter log in again") + "\n")
 	if len(accs) == 0 {
 		b.WriteString("Nothing logged in yet. Press " + m.st.accent.Render("a") + " to add an account.\n")
-		return b.String()
+	} else {
+		rows := make([][]string, len(accs))
+		for i, a := range accs {
+			rows[i] = []string{"● " + platformName(a.platform), a.name, a.who, a.login}
+		}
+		m.sel[tabAccounts] = min(m.sel[tabAccounts], len(accs)-1)
+		b.WriteString(m.table([]string{"", "ACCOUNT", "POSTS AS", "LOGIN"}, rows, mw,
+			tableOpts{sel: m.sel[tabAccounts], color: m.acctColors(accs)}) + "\n")
+		b.WriteString(m.st.muted.Render("YouTube logins renew themselves. Instagram renews while postr runs; LinkedIn needs a fresh login every 60 days.") + "\n")
 	}
-	rows := make([][]string, len(accs))
-	for i, a := range accs {
-		rows[i] = []string{"● " + platformName(a.platform), a.name, a.who, a.login}
+
+	b.WriteString("\n" + m.st.section.Render("Scheduler") + "  ")
+	switch ok, known := daemonRunning(); {
+	case ok:
+		b.WriteString(m.st.ok.Render("on") + m.st.muted.Render("  posts queued Instagram and LinkedIn posts on time, starts at login") + "\n")
+	case known:
+		b.WriteString(m.st.warn.Render("off") + m.st.muted.Render("  queued posts won't go out until you turn it on (i)") + "\n")
+	default:
+		b.WriteString(m.st.muted.Render("macOS only; elsewhere run `postr run` as a service") + "\n")
 	}
-	m.asel = min(m.asel, len(accs)-1)
-	b.WriteString(m.table([]string{"", "ACCOUNT", "POSTS AS", "LOGIN"}, rows, mw,
-		tableOpts{sel: m.asel, color: m.acctColors(accs)}) + "\n\n")
-	b.WriteString(m.st.muted.Render("YouTube logins renew themselves. Instagram renews while postr runs; LinkedIn needs a fresh login every 60 days.") + "\n")
+	b.WriteString(m.st.muted.Render("i turn on   u turn off   g post what's due now   l show its log") + "\n")
+	b.WriteString("\n" + m.st.muted.Render("postr "+version+", data in "+shortPath(configDir())) + "\n")
 	return b.String()
 }
 
-func (m *app) updateAccounts(msg tea.Msg) (tea.Model, tea.Cmd) {
-	k, ok := msg.(tea.KeyPressMsg)
-	if !ok {
-		return m, nil
+func configDir() string {
+	d, err := config.Dir()
+	if err != nil {
+		return "?"
 	}
-	n := len(m.home.accounts)
-	switch k.String() {
-	case "up", "k":
-		if n > 0 {
-			m.asel = (m.asel - 1 + n) % n
-		}
-	case "down", "j":
-		if n > 0 {
-			m.asel = (m.asel + 1) % n
-		}
+	return d
+}
+
+func (m *app) keyAccounts(key string) tea.Cmd {
+	accs := m.home.accounts
+	if m.moveSel(key, len(accs)) {
+		return nil
+	}
+	ctx := m.ctx
+	switch key {
 	case "a", "+":
-		return m, m.addAccountForm()
+		return m.addAccountForm()
 	case "enter":
-		if n > 0 {
-			a := m.home.accounts[m.asel]
-			return m, m.authCmd(a.platform, a.name, a.page)
+		if len(accs) > 0 {
+			a := accs[m.sel[tabAccounts]]
+			return m.authCmd(a.platform, a.name, a.page)
 		}
-	case "r":
-		return m, loadHome(m.dir)
-	case "esc", "q", "left", "h":
-		m.scr = scrHome
+	case "i":
+		return m.run("Turning the scheduler on", scrMain, func() error { return cmdDaemon([]string{"install"}) }, nil)
+	case "u":
+		yes := false
+		return m.showForm("Turn the scheduler off", scrMain, func() tea.Cmd {
+			if !yes {
+				return nil
+			}
+			return m.run("Turning the scheduler off", scrMain, func() error { return cmdDaemon([]string{"uninstall"}) }, nil)
+		}, huh.NewGroup(huh.NewConfirm().Title("Turn the scheduler off?").
+			Description("Queued Instagram and LinkedIn posts won't go out until it's back on.").
+			Affirmative("Turn off").Negative("Keep on").Value(&yes)))
+	case "g":
+		return m.runDue()
+	case "l":
+		return m.run("Scheduler log", scrMain, func() error {
+			home, _ := os.UserHomeDir()
+			b, err := os.ReadFile(filepath.Join(home, "Library", "Logs", "postr.log"))
+			if err != nil {
+				return err
+			}
+			lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+			for _, l := range lines[max(0, len(lines)-200):] {
+				fmt.Println(l)
+			}
+			return nil
+		}, nil)
 	}
-	return m, nil
+	_ = ctx
+	return nil
+}
+
+// runDue publishes whatever in the queue is due, like one tick of the scheduler.
+func (m *app) runDue() tea.Cmd {
+	ctx := m.ctx
+	return m.run("Posting what's due", scrMain, func() error {
+		return cmdRun(ctx, []string{"--once"})
+	}, func() tea.Cmd { return loadJobs })
 }
 
 func validAccountName(s string) error {
@@ -266,7 +466,7 @@ func validAccountName(s string) error {
 
 func (m *app) addAccountForm() tea.Cmd {
 	kind, name := "youtube", ""
-	return m.showForm("Add an account", scrAccounts, func() tea.Cmd {
+	return m.showForm("Add an account", scrMain, func() tea.Cmd {
 		switch kind {
 		case "page":
 			return m.authCmd("linkedin", strings.TrimSpace(name), true)
@@ -373,14 +573,14 @@ func (m *app) authCmd(platform, name string, page bool) tea.Cmd {
 }
 
 func (m *app) authDone(msg authDoneMsg) tea.Cmd {
-	m.scr = scrAccounts
+	m.scr, m.tab = scrMain, tabAccounts
 	if msg.err != nil {
 		err := msg.err
 		if msg.errs != "" {
 			err = errors.New(msg.errs)
 		}
 		m.fail("Logging in "+msg.what, err)
-		m.taskBack = scrAccounts
+		m.taskBack = scrMain
 		return loadHome(m.dir)
 	}
 	m.flash = "logged in: " + msg.what

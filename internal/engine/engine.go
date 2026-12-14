@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nkapila6/postr/internal/history"
 	"github.com/nkapila6/postr/internal/oauth"
 	"github.com/nkapila6/postr/internal/post"
 	"github.com/nkapila6/postr/internal/queue"
@@ -68,12 +69,36 @@ func (e *Engine) Publish(ctx context.Context, j *queue.Job, only []string) error
 		}
 		delete(j.Errors, t)
 		j.Results[t] = res
+		record(t, &j.Spec, res)
 		log.Printf("job %s: %s published %s", j.ID, t, res.URL)
 		for _, w := range res.Warnings {
 			log.Printf("job %s: %s warning: %s", j.ID, t, w)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// record notes a published post in the local history. Best effort.
+func record(t string, s *post.Spec, res post.Result) {
+	e := history.Entry{At: time.Now(), Platform: t, ID: res.ID, URL: res.URL}
+	switch {
+	case t == "linkedin" && s.LinkedIn != nil:
+		e.Account, e.Text = or(s.LinkedIn.Account, "default"), s.LinkedIn.Text
+	case t == "instagram" && s.Instagram != nil:
+		e.Account, e.Text = s.Instagram.Account, s.Instagram.Caption
+	case t == "youtube" && s.YouTube != nil:
+		e.Account, e.Text = s.YouTube.Account, s.YouTube.Title
+	}
+	if err := history.Add(e); err != nil {
+		log.Printf("history: %v", err)
+	}
+}
+
+func or(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func (e *Engine) publishOne(ctx context.Context, t string, s *post.Spec, vars map[string]string) (post.Result, error) {

@@ -3,7 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"io"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -58,57 +61,6 @@ func (d videoDelegate) badge(v youtube.Video) string {
 	return pad.Inherit(d.st.muted).Render(v.Privacy)
 }
 
-func (m *app) loadVideos() tea.Cmd {
-	yt, ctx := m.yt, m.ctx
-	m.scr, m.task, m.running, m.taskErr, m.logs = scrTask, "Loading videos from "+yt.Account, true, nil, nil
-	m.logView.SetContent("")
-	return tea.Batch(m.spin.Tick, func() tea.Msg {
-		v, err := yt.List(ctx, 50)
-		return videosMsg{v, err}
-	})
-}
-
-func (m *app) setVideos() {
-	items := make([]list.Item, len(m.vids))
-	for i, v := range m.vids {
-		items[i] = videoItem{v}
-	}
-	mw, mh := m.mainSize()
-	m.vlist = list.New(items, videoDelegate{&m.st}, mw-1, mh)
-	m.vlist.Title = fmt.Sprintf("%s  %d videos", m.yt.Account, len(m.vids))
-	m.vlist.Styles.Title = m.st.h1
-	m.vlist.SetShowHelp(false)
-	m.vlist.SetStatusBarItemName("video", "videos")
-	m.running = false
-}
-
-func (m *app) updateVideos(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if k, ok := msg.(tea.KeyPressMsg); ok && m.vlist.FilterState() != list.Filtering {
-		switch k.String() {
-		case "esc", "q":
-			if m.vlist.FilterState() == list.FilterApplied {
-				m.vlist.ResetFilter()
-				return m, nil
-			}
-			m.scr = scrHome
-			return m, nil
-		case "enter":
-			if it, ok := m.vlist.SelectedItem().(videoItem); ok {
-				m.video, m.vaction, m.scr = it.v, 0, scrVideo
-			}
-			return m, nil
-		case "c":
-			// switch channel
-			m.yt = nil
-			m.scr = scrHome
-			return m, m.withYT(m.loadVideos)
-		}
-	}
-	var cmd tea.Cmd
-	m.vlist, cmd = m.vlist.Update(msg)
-	return m, cmd
-}
-
 // --- one video ---
 
 var videoActions = []string{
@@ -124,31 +76,13 @@ var videoActions = []string{
 	"Back",
 }
 
-func (m *app) updateVideo(msg tea.Msg) (tea.Model, tea.Cmd) {
-	k, ok := msg.(tea.KeyPressMsg)
-	if !ok {
-		return m, nil
-	}
-	switch k.String() {
-	case "up", "k":
-		m.vaction = (m.vaction - 1 + len(videoActions)) % len(videoActions)
-	case "down", "j":
-		m.vaction = (m.vaction + 1) % len(videoActions)
-	case "esc", "q":
-		m.scr = scrVideos
-	case "enter":
-		return m, m.videoAction(videoActions[m.vaction])
-	}
-	return m, nil
-}
-
 // refresh reloads the open video after a change, then shows it again.
 func (m *app) refresh() tea.Cmd {
 	yt, ctx, id := m.yt, m.ctx, m.video.ID
 	return func() tea.Msg {
 		v, err := yt.Video(ctx, id)
 		if err != nil {
-			return videosMsg{nil, err}
+			return flashMsg("couldn't reload the video: " + oneLine(err.Error(), 80))
 		}
 		vids, err := yt.List(ctx, 50)
 		if err != nil {
@@ -164,7 +98,7 @@ type videoRefreshed struct {
 }
 
 func (m *app) videoTask(name string, work func() error) tea.Cmd {
-	return m.run(name, scrVideo, work, m.refresh)
+	return m.run(name, scrDetail, work, m.refresh)
 }
 
 func (m *app) videoAction(a string) tea.Cmd {
@@ -173,7 +107,7 @@ func (m *app) videoAction(a string) tea.Cmd {
 	switch a {
 	case "Edit title, description, tags":
 		title, desc, tags := v.Title, v.Description, strings.Join(v.Tags, ", ")
-		return m.showForm("Edit: "+v.Title, scrVideo, func() tea.Cmd {
+		return m.showForm("Edit: "+v.Title, scrDetail, func() tea.Cmd {
 			return m.videoTask("Saving", func() error {
 				return yt.Update(ctx, id, func(sn, _ map[string]any) {
 					sn["title"], sn["description"], sn["tags"] = title, desc, splitTags(tags)
@@ -187,7 +121,7 @@ func (m *app) videoAction(a string) tea.Cmd {
 			))
 	case "Change visibility":
 		p := v.Privacy
-		return m.showForm("Visibility: "+v.Title, scrVideo, func() tea.Cmd {
+		return m.showForm("Visibility: "+v.Title, scrDetail, func() tea.Cmd {
 			return m.videoTask("Setting "+p, func() error {
 				return yt.Update(ctx, id, func(_, st map[string]any) {
 					st["privacyStatus"] = p
@@ -198,7 +132,7 @@ func (m *app) videoAction(a string) tea.Cmd {
 			Options(huh.NewOptions("public", "unlisted", "private")...).Value(&p)))
 	case "Publish now":
 		yes := false
-		return m.showForm("Publish: "+v.Title, scrVideo, func() tea.Cmd {
+		return m.showForm("Publish: "+v.Title, scrDetail, func() tea.Cmd {
 			if !yes {
 				return nil
 			}
@@ -206,7 +140,7 @@ func (m *app) videoAction(a string) tea.Cmd {
 		}, huh.NewGroup(huh.NewConfirm().Title("Make it public now?").Affirmative("Publish").Negative("Cancel").Value(&yes)))
 	case "Reschedule":
 		when := "tomorrow 18:00"
-		return m.showForm("Reschedule: "+v.Title, scrVideo, func() tea.Cmd {
+		return m.showForm("Reschedule: "+v.Title, scrDetail, func() tea.Cmd {
 			return m.videoTask("Rescheduling", func() error { return publishAt(ctx, yt, id, when) })
 		}, huh.NewGroup(huh.NewInput().Title("Go public at").Value(&when).Validate(func(s string) error {
 			if strings.TrimSpace(s) == "" {
@@ -215,7 +149,7 @@ func (m *app) videoAction(a string) tea.Cmd {
 			return validWhen(s)
 		})))
 	case "Comments":
-		return m.run("Comments on "+v.Title, scrVideo, func() error {
+		return m.run("Comments on "+v.Title, scrDetail, func() error {
 			cs, err := yt.Comments(ctx, id, 20)
 			if err != nil {
 				return err
@@ -232,7 +166,7 @@ func (m *app) videoAction(a string) tea.Cmd {
 	case "Add captions":
 		var file string
 		lang := "en"
-		return m.showForm("Captions: "+v.Title, scrVideo, func() tea.Cmd {
+		return m.showForm("Captions: "+v.Title, scrDetail, func() tea.Cmd {
 			return m.videoTask("Adding captions", func() error {
 				return yt.AddCaptions(ctx, id, expandHome(strings.TrimSpace(file)), lang, "")
 			})
@@ -242,7 +176,7 @@ func (m *app) videoAction(a string) tea.Cmd {
 		))
 	case "Set thumbnail":
 		var file string
-		return m.showForm("Thumbnail: "+v.Title, scrVideo, func() tea.Cmd {
+		return m.showForm("Thumbnail: "+v.Title, scrDetail, func() tea.Cmd {
 			return m.videoTask("Setting thumbnail", func() error {
 				return yt.SetThumbnail(ctx, id, expandHome(strings.TrimSpace(file)))
 			})
@@ -254,8 +188,11 @@ func (m *app) videoAction(a string) tea.Cmd {
 		}
 	case "Delete":
 		var typed string
-		return m.showForm("Delete: "+v.Title, scrVideo, func() tea.Cmd {
-			return m.run("Deleting "+v.Title, scrVideos, func() error { return yt.Delete(ctx, id) }, m.loadVideos)
+		return m.showForm("Delete: "+v.Title, scrDetail, func() tea.Cmd {
+			return m.run("Deleting "+v.Title, scrMain, func() error { return yt.Delete(ctx, id) }, func() tea.Cmd {
+				m.scr = scrMain
+				return m.loadAcc(m.findAcct("youtube", yt.Account), true)
+			})
 		}, huh.NewGroup(huh.NewInput().Title("Type the title to delete it for good").
 			Description(v.Title).Value(&typed).Validate(func(s string) error {
 			if strings.TrimSpace(s) != strings.TrimSpace(v.Title) {
@@ -264,7 +201,7 @@ func (m *app) videoAction(a string) tea.Cmd {
 			return nil
 		})))
 	}
-	m.scr = scrVideos
+	m.scr = scrMain
 	return nil
 }
 
@@ -283,11 +220,11 @@ func (m *app) replyForm() tea.Cmd {
 		opts = append(opts, huh.NewOption(c.Author+": "+t, i))
 	}
 	pickI, text := -1, ""
-	return m.showForm("Reply to a comment", scrVideo, func() tea.Cmd {
+	return m.showForm("Reply to a comment", scrDetail, func() tea.Cmd {
 		if pickI < 0 || strings.TrimSpace(text) == "" {
 			return nil
 		}
-		return m.run("Replying to "+cs[pickI].Author, scrVideo, func() error { return yt.Reply(ctx, cs[pickI].ID, text) }, nil)
+		return m.run("Replying to "+cs[pickI].Author, scrDetail, func() error { return yt.Reply(ctx, cs[pickI].ID, text) }, nil)
 	},
 		huh.NewGroup(huh.NewSelect[int]().Title("Which comment").Options(opts...).Value(&pickI)),
 		huh.NewGroup(huh.NewText().Title("Reply").Lines(4).Value(&text)).WithHideFunc(func() bool { return pickI < 0 }),
@@ -301,7 +238,35 @@ func (m *app) playlistForm(pls []youtube.Playlist) tea.Cmd {
 		opts = append(opts, huh.NewOption(fmt.Sprintf("%-9s %s", p.Privacy, p.Title), p.ID))
 	}
 	plID, newTitle, newPriv := "", "", "public"
-	return m.showForm("Add to playlist", scrVideo, func() tea.Cmd {
+	if m.plBrowse {
+		// from the YouTube tab: look at playlists or make one, no video involved
+		m.plBrowse = false
+		return m.showForm("Playlists on "+yt.Account, scrMain, func() tea.Cmd {
+			if plID != "" {
+				m.flash = "https://youtube.com/playlist?list=" + plID
+				return nil
+			}
+			return m.run("Creating playlist", scrMain, func() error {
+				pid, err := yt.CreatePlaylist(ctx, newTitle, newPriv)
+				if err == nil {
+					fmt.Println("created", newTitle, "https://youtube.com/playlist?list="+pid)
+				}
+				return err
+			}, nil)
+		},
+			huh.NewGroup(huh.NewSelect[string]().Title("Playlists (pick one for its link)").Options(opts...).Value(&plID)),
+			huh.NewGroup(
+				huh.NewInput().Title("New playlist title").Value(&newTitle).Validate(func(s string) error {
+					if strings.TrimSpace(s) == "" {
+						return errors.New("required")
+					}
+					return nil
+				}),
+				huh.NewSelect[string]().Title("Visibility").Options(huh.NewOptions("public", "unlisted", "private")...).Value(&newPriv),
+			).WithHideFunc(func() bool { return plID != "" }),
+		)
+	}
+	return m.showForm("Add to playlist", scrDetail, func() tea.Cmd {
 		return m.videoTask("Adding to playlist", func() error {
 			target := plID
 			if target == "" {
@@ -327,100 +292,155 @@ func (m *app) playlistForm(pls []youtube.Playlist) tea.Cmd {
 	)
 }
 
-func (m *app) viewVideo(mw int) string {
-	v := m.video
-	var b strings.Builder
-	b.WriteString(m.st.h1.Render(v.Title) + "\n")
-	b.WriteString(videoDelegate{&m.st}.badge(v) + " " + m.st.muted.Render("https://youtu.be/"+v.ID) + "\n")
-	facts := fmt.Sprintf("%s long   %d views   %d likes   %d comments", clock(v.Seconds), v.Views, v.Likes, v.Comments)
-	if v.Scheduled() {
-		if t, err := time.Parse(time.RFC3339, v.PublishAt); err == nil {
-			facts = "goes public " + t.Local().Format("Mon Jan 02 15:04") + "   " + facts
-		}
-	} else if t, err := time.Parse(time.RFC3339, v.Published); err == nil {
-		facts = "uploaded " + t.Local().Format("Jan 02 2006") + "   " + facts
-	}
-	b.WriteString(m.st.muted.Render(facts) + "\n\n")
-
-	var acts strings.Builder
-	for i, a := range videoActions {
-		if i == m.vaction {
-			acts.WriteString(m.st.selected.Render("> "+a) + "\n")
-		} else {
-			acts.WriteString("  " + a + "\n")
-		}
-	}
-	left := m.st.box.Width(34).Render(strings.TrimRight(acts.String(), "\n"))
-
-	desc := v.Description
-	if desc == "" {
-		desc = m.st.muted.Render("(no description)")
-	}
-	if len(v.Tags) > 0 {
-		desc += "\n\n" + m.st.muted.Render("tags: "+strings.Join(v.Tags, ", "))
-	}
-	right := m.st.box.Width(max(20, mw-40)).MaxHeight(len(videoActions) + 2).Render(desc)
-	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right))
-	return b.String()
-}
-
 // --- queue ---
 
-func loadJobs() tea.Cmd {
-	return func() tea.Msg {
-		store, err := queue.Open()
-		if err != nil {
-			return jobsMsg{nil, err}
-		}
-		jobs, err := store.List()
-		return jobsMsg{jobs, err}
+type flashMsg string
+
+func loadJobs() tea.Msg {
+	store, err := queue.Open()
+	if err != nil {
+		return jobsMsg{nil, err}
 	}
+	jobs, err := store.List()
+	sort.SliceStable(jobs, func(a, b int) bool { return jobs[a].At.After(jobs[b].At) })
+	return jobsMsg{jobs, err}
 }
 
-func (m *app) updateQueue(msg tea.Msg) (tea.Model, tea.Cmd) {
-	k, ok := msg.(tea.KeyPressMsg)
-	if !ok {
-		return m, nil
+func jobState(j *queue.Job) string {
+	switch {
+	case j.Status == queue.Done:
+		return "posted"
+	case j.Status == queue.Failed:
+		return "failed"
+	case j.Attempts > 0:
+		return "retrying"
 	}
-	switch k.String() {
-	case "up", "k":
-		m.qsel = max(0, m.qsel-1)
-	case "down", "j":
-		m.qsel = min(len(m.jobs)-1, m.qsel+1)
-	case "esc", "q":
-		m.scr = scrHome
-		return m, loadHome(m.dir)
-	case "x", "d", "delete":
-		if len(m.jobs) == 0 {
-			return m, nil
-		}
-		j := m.jobs[m.qsel]
-		yes := false
-		return m, m.showForm("Cancel queued post", scrQueue, func() tea.Cmd {
-			if !yes {
-				return nil
+	return "waiting"
+}
+
+func (m *app) viewQueue(mw, mh int) string {
+	head := m.st.section.Render("Queue") + "  " + m.st.muted.Render("Instagram and LinkedIn posts waiting for their time, newest first")
+	if ok, known := daemonRunning(); known && !ok {
+		head += "\n" + m.st.warn.Render("The scheduler is off, so nothing here will go out. Turn it on in Accounts (6, then i), or g to post what's due now.")
+	}
+	if len(m.jobs) == 0 {
+		return head + "\n\n" + m.st.muted.Render("empty")
+	}
+	rows := make([][]string, len(m.jobs))
+	for i, j := range m.jobs {
+		rows[i] = []string{jobState(j), when(j.At), strings.Join(j.Spec.Targets, ","), jobLabel(j)}
+	}
+	out := head + "\n\n" + m.rowsView([]string{"STATE", "WHEN", "TO", "POST"}, rows, mw, mh-5,
+		func(r, c int) color.Color {
+			switch c {
+			case 0:
+				return m.stateColor(rows[r][0])
+			case 2:
+				return m.st.platformColor(m.jobs[r].Spec.Targets[0])
 			}
-			return m.queueEdit("removed "+jobLabel(j), func(s *queue.Store) error { return s.Remove(j.ID) })
-		}, huh.NewGroup(huh.NewConfirm().Title("Remove this post from the queue?").
-			Description(jobLabel(j)+"\n"+j.At.Local().Format("Mon Jan 02 15:04")).
-			Affirmative("Remove").Negative("Keep").Value(&yes)))
-	case "r":
-		if len(m.jobs) == 0 {
-			return m, nil
-		}
-		j := m.jobs[m.qsel]
-		if j.Status == queue.Pending && j.Attempts == 0 {
-			m.flash = "that one hasn't failed"
-			return m, nil
-		}
-		return m, m.queueEdit("will retry "+jobLabel(j), func(s *queue.Store) error {
-			return s.Edit(j.ID, func(j *queue.Job) error {
-				j.Status, j.Attempts, j.NextTry = queue.Pending, 0, time.Time{}
-				return nil
-			})
+			return nil
 		})
+	if j := m.jobs[min(m.sel[tabQueue], len(m.jobs)-1)]; len(j.Errors) > 0 {
+		out += "\n" + m.st.bad.Render(oneLine(detail(j), mw-4))
 	}
-	return m, nil
+	return out
+}
+
+func (m *app) keyQueue(key string) tea.Cmd {
+	if m.moveSel(key, len(m.jobs)) {
+		return nil
+	}
+	var j *queue.Job
+	if len(m.jobs) > 0 {
+		j = m.jobs[m.sel[tabQueue]]
+	}
+	switch key {
+	case "enter":
+		if j != nil {
+			m.jobDetail(j)
+		}
+	case "x", "d", "delete":
+		if j != nil {
+			return m.cancelJob(j)
+		}
+	case "t":
+		if j != nil {
+			return m.retryJob(j)
+		}
+	case "g":
+		return m.runDue()
+	case "f":
+		return m.specForm()
+	}
+	return nil
+}
+
+func (m *app) jobDetail(j *queue.Job) {
+	facts := []string{
+		m.st.pill(jobState(j), m.stateColor(jobState(j))) +
+			m.st.muted.Render(fmt.Sprintf("  %s   to %s   tries %d   id %s", when(j.At), strings.Join(j.Spec.Targets, ", "), j.Attempts, j.ID)),
+	}
+	for t, r := range j.Results {
+		facts = append(facts, m.st.dot(t)+" "+r.URL)
+	}
+	for t, e := range j.Errors {
+		facts = append(facts, m.st.bad.Render(platformName(t)+": ")+oneLine(e, 160))
+	}
+	var body []string
+	s := j.Spec
+	if s.Instagram != nil {
+		media := s.Instagram.Media
+		if len(s.Instagram.Carousel) > 0 {
+			media = strings.Join(s.Instagram.Carousel, ", ")
+		}
+		body = append(body, "Instagram ("+s.Instagram.Account+"): "+media+"\n\n"+s.Instagram.Caption)
+	}
+	if s.LinkedIn != nil {
+		body = append(body, "LinkedIn ("+or(s.LinkedIn.Account, "default")+"): "+s.LinkedIn.Media+"\n\n"+s.LinkedIn.Text)
+	}
+	if s.YouTube != nil {
+		body = append(body, "YouTube ("+s.YouTube.Account+"): "+s.YouTube.Title)
+	}
+	actions := []string{"Back"}
+	if j.Status != queue.Done {
+		actions = []string{"Cancel this post", "Back"}
+		if j.Status == queue.Failed || j.Attempts > 0 {
+			actions = []string{"Retry", "Cancel this post", "Back"}
+		}
+	}
+	m.openDetail(itemDetail{title: jobLabel(j), facts: facts, body: strings.Join(body, "\n\n---\n\n"), actions: actions,
+		do: func(a string) tea.Cmd {
+			m.scr = scrMain
+			if a == "Retry" {
+				return m.retryJob(j)
+			}
+			return m.cancelJob(j)
+		}})
+}
+
+func (m *app) cancelJob(j *queue.Job) tea.Cmd {
+	yes := false
+	return m.showForm("Cancel queued post", scrMain, func() tea.Cmd {
+		if !yes {
+			return nil
+		}
+		return m.queueEdit("removed "+jobLabel(j), func(s *queue.Store) error { return s.Remove(j.ID) })
+	}, huh.NewGroup(huh.NewConfirm().Title("Remove this post from the queue?").
+		Description(jobLabel(j)+"\n"+j.At.Local().Format("Mon Jan 02 15:04")).
+		Affirmative("Remove").Negative("Keep").Value(&yes)))
+}
+
+func (m *app) retryJob(j *queue.Job) tea.Cmd {
+	if j.Status == queue.Pending && j.Attempts == 0 {
+		m.flash = "that one hasn't failed"
+		return nil
+	}
+	return m.queueEdit("will retry "+jobLabel(j), func(s *queue.Store) error {
+		return s.Edit(j.ID, func(j *queue.Job) error {
+			j.Status, j.Attempts, j.NextTry = queue.Pending, 0, time.Time{}
+			return nil
+		})
+	})
 }
 
 func (m *app) queueEdit(done string, fn func(*queue.Store) error) tea.Cmd {
@@ -432,47 +452,22 @@ func (m *app) queueEdit(done string, fn func(*queue.Store) error) tea.Cmd {
 		return m.fail("Queue", err)
 	}
 	m.flash = done
-	return loadJobs()
+	return loadJobs
 }
 
-func (m *app) viewQueue(mw int) string {
-	var b strings.Builder
-	b.WriteString(m.st.h1.Render("Queue") + "  " + m.st.muted.Render("Instagram and LinkedIn posts waiting for their time") + "\n\n")
-	if len(m.jobs) == 0 {
-		b.WriteString(m.st.muted.Render("empty") + "\n")
-		return b.String()
-	}
-	if ok, known := daemonRunning(); known && !ok {
-		b.WriteString(m.st.warn.Render("The scheduler isn't running; nothing here will post. Run: postr daemon install") + "\n\n")
-	}
-	_, mh := m.mainSize()
-	start := max(0, m.qsel-(mh-8))
-	for i := start; i < len(m.jobs) && i < start+mh-6; i++ {
-		j := m.jobs[i]
-		st := m.st.muted.Render(fmt.Sprintf("%-8s", j.Status))
-		switch j.Status {
-		case queue.Done:
-			st = m.st.ok.UnsetBold().Render(fmt.Sprintf("%-8s", "posted"))
-		case queue.Failed:
-			st = m.st.bad.UnsetBold().Render(fmt.Sprintf("%-8s", "failed"))
-		case queue.Pending:
-			if j.Attempts > 0 {
-				st = m.st.warn.Render(fmt.Sprintf("%-8s", "retrying"))
-			} else {
-				st = m.st.accent.Render(fmt.Sprintf("%-8s", "waiting"))
-			}
+// specForm posts a JSON spec file, like "postr post FILE".
+func (m *app) specForm() tea.Cmd {
+	var file string
+	now := false
+	ctx := m.ctx
+	return m.showForm("Post a spec file", scrMain, func() tea.Cmd {
+		args := []string{expandHome(strings.TrimSpace(file))}
+		if now {
+			args = append([]string{"--now"}, args...)
 		}
-		line := fmt.Sprintf("%s  %s  %-10s %s", st, j.At.Local().Format("Mon Jan 02 15:04"),
-			strings.Join(j.Spec.Targets, ","), jobLabel(j))
-		if i == m.qsel {
-			b.WriteString(m.st.selected.Render("> ") + line + "\n")
-		} else {
-			b.WriteString("  " + line + "\n")
-		}
-	}
-	j := m.jobs[m.qsel]
-	if d := detail(j); d != "" {
-		b.WriteString("\n" + m.st.muted.Render(wrap(d, max(30, mw-4))) + "\n")
-	}
-	return b.String()
+		return m.run("Posting "+filepath.Base(file), scrMain, func() error { return cmdPost(ctx, args) }, func() tea.Cmd { return loadJobs })
+	}, huh.NewGroup(
+		huh.NewInput().Title("Spec file").Description("JSON, as in postr post FILE (see the README)").Value(&file).Validate(validFile),
+		huh.NewConfirm().Title("Ignore its time and post now?").Value(&now),
+	))
 }

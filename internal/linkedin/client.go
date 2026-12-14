@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/nkapila6/postr/internal/config"
@@ -28,7 +29,11 @@ func Provider(org bool) oauth.Provider {
 	scopes := []string{"openid", "profile", "w_member_social"}
 	name := "linkedin"
 	if org {
-		scopes = []string{"w_member_social", "w_organization_social", "rw_organization_admin"}
+		// r_organization_social lets the app list the page's posts
+		scopes = []string{"w_member_social", "w_organization_social", "r_organization_social", "rw_organization_admin"}
+		if v := config.Env("", "POSTR_LINKEDIN_ORG_SCOPES"); v != "" {
+			scopes = strings.Fields(strings.ReplaceAll(v, ",", " "))
+		}
 		name = "linkedin-org"
 	}
 	return oauth.Provider{
@@ -181,6 +186,38 @@ func (c *Client) Orgs(ctx context.Context) ([]OrgRole, error) {
 	out := make([]OrgRole, 0, len(resp.Elements))
 	for _, e := range resp.Elements {
 		out = append(out, OrgRole{e.Organization, e.Role, e.State})
+	}
+	return out, nil
+}
+
+// Post is a post as the Posts API returns it.
+type Post struct {
+	ID         string
+	Text       string
+	Visibility string
+	State      string
+	Published  time.Time
+}
+
+// Posts lists an organization's recent posts. Needs r_organization_social;
+// LinkedIn doesn't let apps read a member's own posts.
+func (c *Client) Posts(ctx context.Context, author string, n int) ([]Post, error) {
+	var resp struct {
+		Elements []struct {
+			ID          string `json:"id"`
+			Commentary  string `json:"commentary"`
+			Visibility  string `json:"visibility"`
+			State       string `json:"lifecycleState"`
+			PublishedAt int64  `json:"publishedAt"`
+		} `json:"elements"`
+	}
+	q := fmt.Sprintf("/posts?author=%s&q=author&count=%d&sortBy=LAST_MODIFIED", urn(author), n)
+	if _, err := c.call(ctx, http.MethodGet, q, "", nil, &resp); err != nil {
+		return nil, err
+	}
+	out := make([]Post, 0, len(resp.Elements))
+	for _, e := range resp.Elements {
+		out = append(out, Post{e.ID, e.Commentary, e.Visibility, e.State, time.UnixMilli(e.PublishedAt)})
 	}
 	return out, nil
 }

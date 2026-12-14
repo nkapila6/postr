@@ -245,7 +245,7 @@ func (m *app) scheduleForm() tea.Cmd {
 	for i, d := range all {
 		opts[i] = huh.NewOption(destLabel(d), d)
 	}
-	return m.showForm("Schedule "+filepath.Base(m.dir), scrHome, func() tea.Cmd { return m.scheduleStep2(chosen) },
+	return m.showForm("Schedule "+filepath.Base(m.dir), scrMain, func() tea.Cmd { return m.scheduleStep2(chosen) },
 		huh.NewGroup(huh.NewMultiSelect[dest]().
 			Title("Post this folder to").
 			Description("space to toggle, enter when done").
@@ -298,7 +298,7 @@ func (m *app) scheduleStep2(dests []dest) tea.Cmd {
 	}
 	_, mh := m.mainSize()
 
-	return m.showForm(fmt.Sprintf("Schedule %s  (%d to post, text from %s)", filepath.Base(m.dir), len(slots), src), scrHome,
+	return m.showForm(fmt.Sprintf("Schedule %s  (%d to post, text from %s)", filepath.Base(m.dir), len(slots), src), scrMain,
 		func() tea.Cmd {
 			first := time.Now()
 			if cadences[ci].every > 0 {
@@ -350,10 +350,10 @@ func (m *app) updatePreview(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch k.String() {
 	case "esc", "q":
-		m.scr, m.slots = scrHome, nil
+		m.scr, m.slots = scrMain, nil
 	case "enter":
 		slots, dir := m.slots, m.dir
-		return m, m.run(fmt.Sprintf("Scheduling %d posts", len(slots)), scrHome,
+		return m, m.run(fmt.Sprintf("Scheduling %d posts", len(slots)), scrMain,
 			func() error { return runSlots(m.ctx, dir, slots) }, nil)
 	}
 	return m, nil
@@ -413,7 +413,7 @@ func accountSelect[T any](title string, names []string, labels []string, v *stri
 	return huh.NewSelect[string]().Title(title).Options(opts...).Value(v)
 }
 
-func (m *app) igForm() tea.Cmd {
+func (m *app) igForm(pre string) tea.Cmd {
 	accs, _ := instagram.Accounts()
 	if len(accs) == 0 {
 		m.flash = "no Instagram login yet: postr auth instagram --account NAME"
@@ -423,8 +423,8 @@ func (m *app) igForm() tea.Cmd {
 	for _, a := range accs {
 		names, labels = append(names, a.Name), append(labels, a.Name+"  "+a.Username)
 	}
-	acc, files, caption, collab, when := names[0], "", "", "", ""
-	return m.showForm("Post to Instagram", scrHome, func() tea.Cmd {
+	acc, files, caption, collab, when := or(pre, names[0]), "", "", "", ""
+	return m.showForm("Post to Instagram", scrMain, func() tea.Cmd {
 		g := &post.InstagramOpts{Account: acc, Caption: strings.TrimSpace(caption), Collaborators: usernames(collab)}
 		paths := strings.Fields(files)
 		for i := range paths {
@@ -443,7 +443,9 @@ func (m *app) igForm() tea.Cmd {
 		if err := s.Validate(); err != nil {
 			return m.fail("Instagram post", err)
 		}
-		return m.run("Posting to Instagram "+acc, scrHome, func() error { return submit(m.ctx, s) }, nil)
+		return m.run("Posting to Instagram "+acc, scrMain, func() error { return submit(m.ctx, s) }, func() tea.Cmd {
+			return tea.Batch(loadJobs, m.loadAcc(m.findAcct("instagram", acc), true))
+		})
 	},
 		huh.NewGroup(
 			accountSelect[string]("Account", names, labels, &acc),
@@ -461,7 +463,7 @@ func (m *app) igForm() tea.Cmd {
 		))
 }
 
-func (m *app) liForm() tea.Cmd {
+func (m *app) liForm(pre string) tea.Cmd {
 	accs, _ := linkedin.Accounts()
 	if len(accs) == 0 {
 		m.flash = "no LinkedIn login yet: postr auth linkedin --account me"
@@ -471,8 +473,8 @@ func (m *app) liForm() tea.Cmd {
 	for _, a := range accs {
 		names, labels = append(names, a.Name), append(labels, a.Name+"  "+or(a.Label, a.Author))
 	}
-	acc, text, media, when := names[0], "", "", ""
-	return m.showForm("Post to LinkedIn", scrHome, func() tea.Cmd {
+	acc, text, media, when := or(pre, names[0]), "", "", ""
+	return m.showForm("Post to LinkedIn", scrMain, func() tea.Cmd {
 		l := &post.LinkedInOpts{Account: acc, Text: strings.TrimSpace(text), Visibility: "PUBLIC", Media: expandHome(strings.TrimSpace(media))}
 		s := &post.Spec{Targets: []string{"linkedin"}, LinkedIn: l}
 		var err error
@@ -482,7 +484,9 @@ func (m *app) liForm() tea.Cmd {
 		if err := s.Validate(); err != nil {
 			return m.fail("LinkedIn post", err)
 		}
-		return m.run("Posting to LinkedIn as "+acc, scrHome, func() error { return submit(m.ctx, s) }, nil)
+		return m.run("Posting to LinkedIn as "+acc, scrMain, func() error { return submit(m.ctx, s) }, func() tea.Cmd {
+			return tea.Batch(loadJobs, m.loadAcc(m.findAcct("linkedin", acc), true))
+		})
 	},
 		huh.NewGroup(
 			accountSelect[string]("Post as", names, labels, &acc),
@@ -498,18 +502,19 @@ func (m *app) liForm() tea.Cmd {
 		))
 }
 
-// withYT makes sure a YouTube channel is chosen, asking when there are several.
+// withYT runs next with a YouTube channel picked: the YouTube tab's one,
+// or a choice when there are several.
 func (m *app) withYT(next func() tea.Cmd) tea.Cmd {
-	if m.yt != nil {
+	if m.yt != nil && m.tab == tabYT {
 		return next()
 	}
-	accs, _ := youtube.Accounts()
+	accs := m.platformAccounts("youtube")
 	switch len(accs) {
 	case 0:
-		m.flash = "no YouTube login yet: postr auth youtube --account NAME"
+		m.flash = "no YouTube channel yet: Accounts (6), then a"
 		return nil
 	case 1:
-		c, err := youtube.Open(accs[0].Name)
+		c, err := m.ytClient(accs[0].name)
 		if err != nil {
 			return m.fail("Opening YouTube", err)
 		}
@@ -518,11 +523,11 @@ func (m *app) withYT(next func() tea.Cmd) tea.Cmd {
 	}
 	var names, labels []string
 	for _, a := range accs {
-		names, labels = append(names, a.Name), append(labels, a.Name+"  "+a.Channel)
+		names, labels = append(names, a.name), append(labels, a.name+"  "+a.who)
 	}
-	acc := names[0]
-	return m.showForm("YouTube channel", scrHome, func() tea.Cmd {
-		c, err := youtube.Open(acc)
+	acc := m.curAcc("youtube")
+	return m.showForm("YouTube channel", scrMain, func() tea.Cmd {
+		c, err := m.ytClient(acc)
 		if err != nil {
 			return m.fail("Opening YouTube", err)
 		}
@@ -535,7 +540,7 @@ func (m *app) uploadForm() tea.Cmd {
 	return m.withYT(func() tea.Cmd {
 		var file, title, desc, tags, when string
 		privacy := "public"
-		return m.showForm("Upload to YouTube: "+m.yt.Account, scrHome, func() tea.Cmd {
+		return m.showForm("Upload to YouTube: "+m.yt.Account, scrMain, func() tea.Cmd {
 			p := expandHome(strings.TrimSpace(file))
 			it := folder.Item{File: p, Path: p, Title: title, Description: strings.TrimSpace(desc),
 				Tags: splitTags(tags), Privacy: privacy}
@@ -544,13 +549,13 @@ func (m *app) uploadForm() tea.Cmd {
 				at = *t
 			}
 			yt := m.yt
-			return m.run("Uploading "+filepath.Base(p), scrHome, func() error {
+			return m.run("Uploading "+filepath.Base(p), scrMain, func() error {
 				res, err := uploadItem(m.ctx, yt, it, at)
 				if err == nil {
 					fmt.Println(res.URL)
 				}
 				return err
-			}, nil)
+			}, func() tea.Cmd { return m.loadAcc(m.findAcct("youtube", yt.Account), true) })
 		},
 			huh.NewGroup(
 				huh.NewInput().Title("Video file").Value(&file).Validate(validFile),

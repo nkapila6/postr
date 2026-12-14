@@ -3,6 +3,10 @@ package main
 // The interactive app (postr with no arguments). Built on Charm's Bubble Tea,
 // Bubbles, Lip Gloss and Huh. It calls the same functions as the subcommands;
 // anything they print while a task runs is captured into the task's log panel.
+//
+// Layout: tabs along the top (Home, YouTube, Instagram, LinkedIn, Queue,
+// Accounts), a row of accounts under the platform tabs, the tab's content,
+// and a key hint line. Forms, tasks and item details draw over the content.
 
 import (
 	"bufio"
@@ -19,6 +23,7 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/queue"
 	"github.com/nkapila6/postr/internal/youtube"
 )
@@ -26,48 +31,44 @@ import (
 type screen int
 
 const (
-	scrHome screen = iota
+	scrMain screen = iota
 	scrForm
 	scrTask
 	scrPreview
-	scrVideos
-	scrVideo
-	scrQueue
-	scrAccounts
+	scrDetail
 )
 
-type menuEntry struct{ section, label, platform string }
+const (
+	tabHome = iota
+	tabYT
+	tabIG
+	tabLI
+	tabQueue
+	tabAccounts
+	nTabs
+)
 
-var menu = []menuEntry{
-	{"", "Home", ""},
-	{"POST", "Schedule this folder", ""},
-	{"POST", "Post to Instagram", "instagram"},
-	{"POST", "Post to LinkedIn", "linkedin"},
-	{"POST", "Upload to YouTube", "youtube"},
-	{"MANAGE", "YouTube videos", "youtube"},
-	{"MANAGE", "Queue", ""},
-	{"MANAGE", "Accounts", ""},
-	{"", "Quit", ""},
-}
+var tabNames = [nTabs]string{"Home", "YouTube", "Instagram", "LinkedIn", "Queue", "Accounts"}
 
-var menuItems = func() []string {
-	out := make([]string, len(menu))
-	for i, e := range menu {
-		out[i] = e.label
+// tabPlatform maps a platform tab to its platform name, "" for the others.
+func tabPlatform(t int) string {
+	switch t {
+	case tabYT:
+		return "youtube"
+	case tabIG:
+		return "instagram"
+	case tabLI:
+		return "linkedin"
 	}
-	return out
-}()
+	return ""
+}
 
 // messages
 type (
 	logMsg      string
 	taskDoneMsg struct{ err error }
 	homeMsg     homeData
-	videosMsg   struct {
-		vids []youtube.Video
-		err  error
-	}
-	jobsMsg struct {
+	jobsMsg     struct {
 		jobs []*queue.Job
 		err  error
 	}
@@ -75,7 +76,32 @@ type (
 		pls []youtube.Playlist
 		err error
 	}
+	ytLoaded struct {
+		acc  string
+		vids []youtube.Video
+		err  error
+	}
+	igLoaded struct {
+		acc         string
+		media       []instagram.Media
+		used, total int
+		err         error
+	}
+	liLoaded struct {
+		acc  string
+		rows []liRow
+		note string
+	}
 )
+
+// detail is an item opened full-size: facts, text and a list of actions.
+type itemDetail struct {
+	title   string
+	facts   []string
+	body    string
+	actions []string
+	do      func(action string) tea.Cmd
+}
 
 type app struct {
 	ctx  context.Context
@@ -83,7 +109,9 @@ type app struct {
 	w, h int
 
 	scr   screen
-	menu  int
+	tab   int
+	sel   [nTabs]int
+	acc   map[string]int // platform -> index of the chosen account
 	flash string
 
 	home homeData
@@ -104,25 +132,39 @@ type app struct {
 	taskBack screen
 	afterOK  func() tea.Cmd
 
+	// opened item
+	det  itemDetail
+	dsel int
+
 	// schedule preview
 	dir   string
 	slots []slot
 
-	// youtube
-	yt       *youtube.Client
+	// per-account caches, keyed by account name
+	ytC     map[string]*youtube.Client
+	ytVids  map[string][]youtube.Video
+	igMedia map[string][]instagram.Media
+	igQuota map[string][2]int
+	liRows  map[string][]liRow
+	liNote  map[string]string
+	errs    map[string]error // "platform:account"
+	loading map[string]bool
+
+	// youtube tab
+	yt       *youtube.Client // the channel being looked at
 	vlist    list.Model
-	vids     []youtube.Video
+	vview    int // 0 all, 1 scheduled, 2 shorts
 	video    youtube.Video
-	vaction  int
 	comments []youtube.Comment
+	plBrowse bool
 
 	// queue
 	jobs []*queue.Job
-	qsel int
 
-	// accounts, and the terminal handed to "postr auth"
-	asel    int
+	// the terminal, handed to "postr auth"
 	in, out *os.File
+	tabX    [nTabs][2]int
+	subX    [][2]int
 }
 
 func cmdTUI(ctx context.Context) error {
@@ -155,7 +197,11 @@ func cmdTUI(ctx context.Context) error {
 	}()
 
 	cwd, _ := os.Getwd()
-	m := &app{ctx: ctx, st: newStyles(dark), dir: cwd, in: in, out: out}
+	m := &app{ctx: ctx, st: newStyles(dark), dir: cwd, in: in, out: out,
+		acc: map[string]int{}, ytC: map[string]*youtube.Client{}, ytVids: map[string][]youtube.Video{},
+		igMedia: map[string][]instagram.Media{}, igQuota: map[string][2]int{},
+		liRows: map[string][]liRow{}, liNote: map[string]string{},
+		errs: map[string]error{}, loading: map[string]bool{}}
 	m.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(m.st.accent))
 	m.logView = viewport.New()
 	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out), tea.WithContext(ctx))
@@ -175,7 +221,7 @@ func cmdTUI(ctx context.Context) error {
 }
 
 func (m *app) Init() tea.Cmd {
-	return tea.Batch(loadHome(m.dir), m.spin.Tick)
+	return tea.Batch(loadHome(m.dir), loadJobs, m.spin.Tick)
 }
 
 func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -207,31 +253,51 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case homeMsg:
 		m.home = homeData(msg)
-		return m, nil
-
-	case videosMsg:
-		if msg.err != nil {
-			return m, m.fail("Loading videos", msg.err)
-		}
-		m.vids = msg.vids
-		m.setVideos()
-		m.scr = scrVideos
-		return m, nil
+		// the account list may have changed; fetch anything not loaded yet
+		return m, m.loadAll(false)
 
 	case jobsMsg:
-		if msg.err != nil {
-			return m, m.fail("Loading the queue", msg.err)
+		if msg.err == nil {
+			m.jobs = msg.jobs
 		}
-		m.jobs = msg.jobs
-		m.qsel = min(m.qsel, max(0, len(m.jobs)-1))
+		return m, nil
+
+	case ytLoaded:
+		m.loading["youtube:"+msg.acc] = false
+		m.errs["youtube:"+msg.acc] = msg.err
+		if msg.err == nil {
+			m.ytVids[msg.acc] = msg.vids
+		}
+		if m.tab == tabYT && m.curAcc("youtube") == msg.acc {
+			m.setVideos()
+		}
+		return m, nil
+
+	case igLoaded:
+		m.loading["instagram:"+msg.acc] = false
+		m.errs["instagram:"+msg.acc] = msg.err
+		if msg.err == nil {
+			m.igMedia[msg.acc] = msg.media
+			m.igQuota[msg.acc] = [2]int{msg.used, msg.total}
+		}
+		return m, nil
+
+	case liLoaded:
+		m.loading["linkedin:"+msg.acc] = false
+		m.liRows[msg.acc], m.liNote[msg.acc] = msg.rows, msg.note
 		return m, nil
 
 	case videoRefreshed:
 		m.video = msg.v
 		if msg.vids != nil {
-			m.vids = msg.vids
+			m.ytVids[m.yt.Account] = msg.vids
 			m.setVideos()
 		}
+		m.openVideo(msg.v)
+		return m, nil
+
+	case flashMsg:
+		m.flash = string(msg)
 		return m, nil
 
 	case authDoneMsg:
@@ -247,6 +313,12 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
+
+	case tea.MouseClickMsg:
+		if m.scr == scrMain {
+			return m, m.click(msg.Mouse())
+		}
+		return m, nil
 	}
 
 	switch m.scr {
@@ -256,86 +328,228 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateTask(msg)
 	case scrPreview:
 		return m.updatePreview(msg)
-	case scrVideos:
-		return m.updateVideos(msg)
-	case scrVideo:
-		return m.updateVideo(msg)
-	case scrQueue:
-		return m.updateQueue(msg)
-	case scrAccounts:
-		return m.updateAccounts(msg)
+	case scrDetail:
+		return m.updateDetail(msg)
 	}
-	return m.updateHome(msg)
+	return m.updateMain(msg)
 }
 
-// updateHome drives the sidebar. Home and Accounts are read-only screens.
-func (m *app) updateHome(msg tea.Msg) (tea.Model, tea.Cmd) {
+// --- tabs and accounts ---
+
+// platformAccounts lists account names for a platform, in the order shown.
+func (m *app) platformAccounts(p string) []acct {
+	var out []acct
+	for _, a := range m.home.accounts {
+		if a.platform == p {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// curAcc is the chosen account on a platform tab, "" when there are none.
+func (m *app) curAcc(p string) string {
+	accs := m.platformAccounts(p)
+	if len(accs) == 0 {
+		return ""
+	}
+	i := min(m.acc[p], len(accs)-1)
+	return accs[i].name
+}
+
+func (m *app) curAcct(p string) (acct, bool) {
+	accs := m.platformAccounts(p)
+	if len(accs) == 0 {
+		return acct{}, false
+	}
+	return accs[min(m.acc[p], len(accs)-1)], true
+}
+
+func (m *app) setTab(t int) tea.Cmd {
+	m.tab, m.flash = (t+nTabs)%nTabs, ""
+	switch m.tab {
+	case tabYT:
+		m.setVideos()
+	case tabQueue:
+		return loadJobs
+	}
+	return m.loadTab(false)
+}
+
+func (m *app) switchAcc(delta int) tea.Cmd {
+	p := tabPlatform(m.tab)
+	n := len(m.platformAccounts(p))
+	if p == "" || n == 0 {
+		return nil
+	}
+	m.acc[p] = (m.acc[p] + delta + n) % n
+	m.sel[m.tab] = 0
+	if p == "youtube" {
+		m.setVideos()
+	}
+	return m.loadTab(false)
+}
+
+func (m *app) click(ms tea.Mouse) tea.Cmd {
+	switch ms.Y {
+	case 1:
+		for t, x := range m.tabX {
+			if ms.X >= x[0] && ms.X < x[1] {
+				return m.setTab(t)
+			}
+		}
+	case 2:
+		p := tabPlatform(m.tab)
+		for i, x := range m.subX {
+			if p != "" && ms.X >= x[0] && ms.X < x[1] {
+				m.acc[p], m.sel[m.tab] = i, 0
+				if p == "youtube" {
+					m.setVideos()
+				}
+				return m.loadTab(false)
+			}
+		}
+	}
+	return nil
+}
+
+// updateMain handles keys on a tab. Number keys, tab and [ ] work everywhere,
+// except while typing a filter in the YouTube list.
+func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
+	k, ok := msg.(tea.KeyPressMsg)
+	if m.tab == tabYT && (!ok || m.vlist.FilterState() == list.Filtering) {
+		return m.updateYT(msg)
+	}
+	if !ok {
+		return m, nil
+	}
+	switch s := k.String(); s {
+	case "1", "2", "3", "4", "5", "6":
+		return m, m.setTab(int(s[0] - '1'))
+	case "tab":
+		return m, m.setTab(m.tab + 1)
+	case "shift+tab":
+		return m, m.setTab(m.tab - 1)
+	case "]":
+		return m, m.switchAcc(1)
+	case "[":
+		return m, m.switchAcc(-1)
+	case "q":
+		return m, tea.Quit
+	case "r":
+		m.flash = "refreshing"
+		return m, tea.Batch(loadHome(m.dir), loadJobs, m.loadTab(true))
+	}
+	switch m.tab {
+	case tabYT:
+		return m.updateYT(msg)
+	case tabIG:
+		return m, m.keyIG(k.String())
+	case tabLI:
+		return m, m.keyLI(k.String())
+	case tabQueue:
+		return m, m.keyQueue(k.String())
+	case tabAccounts:
+		return m, m.keyAccounts(k.String())
+	}
+	return m, m.keyHome(k.String())
+}
+
+// moveSel handles up/down on a row list of n items.
+func (m *app) moveSel(key string, n int) bool {
+	if n == 0 {
+		return false
+	}
+	switch key {
+	case "up", "k":
+		m.sel[m.tab] = (m.sel[m.tab] - 1 + n) % n
+	case "down", "j":
+		m.sel[m.tab] = (m.sel[m.tab] + 1) % n
+	case "home", "g":
+		m.sel[m.tab] = 0
+	case "end", "G":
+		m.sel[m.tab] = n - 1
+	default:
+		return false
+	}
+	return true
+}
+
+// --- detail ---
+
+func (m *app) openDetail(d itemDetail) {
+	m.det, m.dsel, m.scr = d, 0, scrDetail
+}
+
+func (m *app) updateDetail(msg tea.Msg) (tea.Model, tea.Cmd) {
 	k, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		return m, nil
 	}
+	n := len(m.det.actions)
 	switch k.String() {
 	case "up", "k":
-		m.menu = (m.menu - 1 + len(menuItems)) % len(menuItems)
+		m.dsel = (m.dsel - 1 + n) % n
 	case "down", "j":
-		m.menu = (m.menu + 1) % len(menuItems)
-	case "q":
-		return m, tea.Quit
-	case "esc":
-		m.scr, m.menu = scrHome, 0
-	case "r":
-		return m, loadHome(m.dir)
-	case "enter", "right", "l":
-		m.flash = ""
-		return m, m.open(m.menu)
+		m.dsel = (m.dsel + 1) % n
+	case "esc", "q", "left", "h":
+		m.scr = scrMain
+	case "enter":
+		a := m.det.actions[m.dsel]
+		if a == "Back" {
+			m.scr = scrMain
+			return m, nil
+		}
+		return m, m.det.do(a)
 	}
 	return m, nil
 }
 
-func (m *app) open(i int) tea.Cmd {
-	switch menuItems[i] {
-	case "Home":
-		m.scr = scrHome
-		return loadHome(m.dir)
-	case "Schedule this folder":
-		return m.scheduleForm()
-	case "Post to Instagram":
-		return m.igForm()
-	case "Post to LinkedIn":
-		return m.liForm()
-	case "YouTube videos":
-		return m.withYT(m.loadVideos)
-	case "Upload to YouTube":
-		return m.uploadForm()
-	case "Queue":
-		m.scr = scrQueue
-		return loadJobs()
-	case "Accounts":
-		m.scr = scrAccounts
-		return nil
-	case "Quit":
-		return tea.Quit
+func (m *app) viewDetail(mw, mh int) string {
+	d := m.det
+	var b strings.Builder
+	b.WriteString(m.st.section.Render(d.title) + "\n")
+	for _, f := range d.facts {
+		b.WriteString(f + "\n")
 	}
-	return nil
+	b.WriteString("\n")
+	var acts strings.Builder
+	for i, a := range d.actions {
+		if i == m.dsel {
+			acts.WriteString(lipgloss.NewStyle().Background(m.st.accentC).Foreground(lipgloss.Color("#FFFFFF")).
+				Bold(true).Width(30).Render(" "+a) + "\n")
+		} else {
+			acts.WriteString(" " + a + "\n")
+		}
+	}
+	left := m.st.box.Width(34).Render(strings.TrimRight(acts.String(), "\n"))
+	body := d.body
+	if body == "" {
+		body = m.st.muted.Render("(no text)")
+	}
+	bh := max(len(d.actions), mh-len(d.facts)-4)
+	right := m.st.box.Width(max(20, mw-36)).MaxHeight(bh + 2).Render(wrap(body, max(16, mw-42)))
+	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right))
+	return b.String()
 }
+
+// --- layout ---
 
 func (m *app) resize() {
 	mw, mh := m.mainSize()
 	m.logView.SetWidth(mw - 6)
 	m.logView.SetHeight(max(3, mh-6))
 	if m.vlist.Items() != nil {
-		m.vlist.SetSize(mw-1, mh)
+		m.vlist.SetSize(mw, mh-2)
 	}
 	if m.form != nil {
 		m.form = m.form.WithWidth(min(mw-2, 90))
 	}
 }
 
-const sidebarW = 26
-
-// mainSize is the content panel, right of the sidebar.
+// mainSize is the content area under the tab and account rows.
 func (m *app) mainSize() (int, int) {
-	return max(20, m.w-sidebarW-4), max(5, m.h-3)
+	return max(20, m.w-2), max(5, m.h-5)
 }
 
 func (m *app) View() tea.View {
@@ -343,20 +557,19 @@ func (m *app) View() tea.View {
 		return tea.NewView("")
 	}
 	mw, mh := m.mainSize()
-
-	main := lipgloss.NewStyle().Width(mw).Height(mh).MaxHeight(mh).PaddingLeft(1).Render(m.body(mw))
+	main := lipgloss.NewStyle().Width(mw + 1).Height(mh).MaxHeight(mh).PaddingLeft(1).Render(m.body(mw, mh))
 	footer := m.st.muted.Render(" " + m.help())
 	if m.flash != "" {
 		footer = m.st.flash.Render(" "+m.flash) + "  " + footer
 	}
-	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left,
-		m.header(), lipgloss.JoinHorizontal(lipgloss.Top, m.sidebar(mh), " ", main), footer))
+	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left, m.header(), m.tabBar(), m.subBar(), main, footer))
 	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "postr"
 	return v
 }
 
-func (m *app) body(mw int) string {
+func (m *app) body(mw, mh int) string {
 	switch m.scr {
 	case scrForm:
 		return m.st.section.Render(m.formName) + "\n\n" + m.form.View()
@@ -364,34 +577,37 @@ func (m *app) body(mw int) string {
 		return m.viewTask()
 	case scrPreview:
 		return m.viewPreview(mw)
-	case scrVideos:
-		return m.vlist.View()
-	case scrVideo:
-		return m.viewVideo(mw)
-	case scrQueue:
-		return m.viewQueue(mw)
-	case scrAccounts:
+	case scrDetail:
+		return m.viewDetail(mw, mh)
+	}
+	switch m.tab {
+	case tabYT:
+		return m.viewYT(mw, mh)
+	case tabIG:
+		return m.viewIG(mw, mh)
+	case tabLI:
+		return m.viewLI(mw, mh)
+	case tabQueue:
+		return m.viewQueue(mw, mh)
+	case tabAccounts:
 		return m.viewAccounts(mw)
 	}
-	return m.viewHome(mw)
+	return m.viewHome(mw, mh)
 }
 
-// header: name and folder on the left, logged-in accounts per platform on the right.
+// header: name and folder on the left, scheduler state on the right.
 func (m *app) header() string {
 	left := m.st.title.Render("postr") + m.st.muted.Render("  "+shortPath(m.dir))
-	if m.yt != nil {
-		left += "  " + m.st.dot("youtube") + m.st.muted.Render(" "+m.yt.Account)
+	right := m.st.muted.Render("scheduler ")
+	switch ok, known := daemonRunning(); {
+	case ok:
+		right += m.st.ok.Render("on")
+	case known:
+		right += m.st.warn.Render("off")
+	default:
+		right += m.st.muted.Render("n/a")
 	}
-	count := map[string]int{}
-	for _, a := range m.home.accounts {
-		count[a.platform]++
-	}
-	var chips []string
-	for _, p := range []string{"youtube", "instagram", "linkedin"} {
-		c := lipgloss.NewStyle().Foreground(m.st.platformColor(p))
-		chips = append(chips, c.Render("● "+platformName(p))+m.st.muted.Render(fmt.Sprintf(" %d", count[p])))
-	}
-	right := strings.Join(chips, "   ") + " "
+	right += m.st.muted.Render("   " + version + " ")
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 2 {
 		return left
@@ -399,32 +615,101 @@ func (m *app) header() string {
 	return left + strings.Repeat(" ", gap) + right
 }
 
-func (m *app) sidebar(mh int) string {
+func (m *app) tabBar() string {
 	var b strings.Builder
-	inner := sidebarW - 4
-	focus := m.scr == scrHome || m.scr == scrAccounts
-	last := ""
-	for i, e := range menu {
-		if e.section != last {
-			if e.section != "" {
-				b.WriteString("\n" + m.st.muted.Bold(true).Render(e.section) + "\n")
-			} else {
-				b.WriteString("\n")
-			}
-			last = e.section
+	x := 0
+	for t, name := range tabNames {
+		label := fmt.Sprintf(" %d %s ", t+1, name)
+		c := m.st.platformColor(tabPlatform(t))
+		if c == nil {
+			c = m.st.accentC
 		}
-		line := m.st.dot(e.platform) + " " + e.label
-		switch {
-		case i == m.menu && focus:
-			b.WriteString(lipgloss.NewStyle().Background(m.st.accentC).Foreground(lipgloss.Color("#FFFFFF")).
-				Bold(true).Width(inner).Render(" "+e.label) + "\n")
-		case i == m.menu:
-			b.WriteString(m.st.selected.Render("▌") + m.st.selected.Render(e.label) + "\n")
-		default:
-			b.WriteString(line + "\n")
+		var s string
+		if t == m.tab {
+			s = lipgloss.NewStyle().Background(c).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Render(label)
+		} else if tabPlatform(t) != "" {
+			s = lipgloss.NewStyle().Foreground(c).Render(label)
+		} else {
+			s = m.st.muted.Render(label)
 		}
+		w := lipgloss.Width(s)
+		m.tabX[t] = [2]int{x, x + w}
+		b.WriteString(s + " ")
+		x += w + 1
 	}
-	return m.st.panel.Width(sidebarW).Height(mh).Render(strings.TrimPrefix(b.String(), "\n"))
+	return b.String()
+}
+
+// subBar lists the platform's accounts; the chosen one is underlined in the platform colour.
+func (m *app) subBar() string {
+	m.subX = nil
+	p := tabPlatform(m.tab)
+	if p == "" || m.scr != scrMain {
+		return m.st.border.Render(strings.Repeat("─", max(0, m.w)))
+	}
+	accs := m.platformAccounts(p)
+	if len(accs) == 0 {
+		return m.st.muted.Render(" no " + platformName(p) + " accounts yet, add one in Accounts (6)")
+	}
+	c := m.st.platformColor(p)
+	var b strings.Builder
+	b.WriteString(" ")
+	x := 1
+	cur := min(m.acc[p], len(accs)-1)
+	for i, a := range accs {
+		label := " " + a.name + " "
+		var s string
+		if i == cur {
+			s = lipgloss.NewStyle().Foreground(c).Bold(true).Underline(true).Render(label)
+		} else {
+			s = m.st.muted.Render(label)
+		}
+		w := lipgloss.Width(s)
+		m.subX = append(m.subX, [2]int{x, x + w})
+		b.WriteString(s + " ")
+		x += w + 1
+	}
+	if len(accs) > 1 {
+		b.WriteString(m.st.muted.Render("  [ ] switch"))
+	}
+	return b.String()
+}
+
+func (m *app) help() string {
+	switch m.scr {
+	case scrForm:
+		return "tab/enter next  shift+tab back  esc cancel"
+	case scrTask:
+		if m.running {
+			return "working...  ctrl+c quits (and stops what's running)"
+		}
+		return "enter/esc continue  up/down scroll"
+	case scrPreview:
+		return "enter go ahead  esc cancel"
+	case scrDetail:
+		return "up/down pick  enter run  esc back"
+	}
+	common := "1-6/tab switch  r refresh  q quit"
+	switch m.tab {
+	case tabYT:
+		return "enter open  / filter  v all/scheduled/shorts  u upload  s stats  p playlists  " + common
+	case tabIG:
+		return "enter open  n new post  " + common
+	case tabLI:
+		return "enter open  n new post  d delete  o pages you admin  " + common
+	case tabQueue:
+		return "enter open  x cancel  t retry  g post what's due now  f post a spec file  " + common
+	case tabAccounts:
+		return "a add  enter log in again  i/u scheduler on/off  g post due now  l scheduler log  " + common
+	}
+	return "enter open  s schedule this folder  n new post  " + common
+}
+
+func shortPath(p string) string {
+	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home) {
+		return "~" + strings.TrimPrefix(p, home)
+	}
+	return p
 }
 
 func platformName(p string) string {
@@ -439,39 +724,9 @@ func platformName(p string) string {
 	return p
 }
 
-func (m *app) help() string {
-	switch m.scr {
-	case scrForm:
-		return "tab/enter next  shift+tab back  esc cancel"
-	case scrTask:
-		if m.running {
-			return "working...  ctrl+c quits (and stops what's running)"
-		}
-		return "enter/esc continue  up/down scroll"
-	case scrPreview:
-		return "enter go ahead  esc cancel"
-	case scrVideos:
-		return "enter open  / filter  c switch channel  esc back"
-	case scrVideo:
-		return "up/down pick  enter run  esc back"
-	case scrQueue:
-		return "up/down pick  x cancel post  r retry  esc back"
-	case scrAccounts:
-		return "up/down pick  a add account  enter log in again  esc back"
-	}
-	return "up/down move  enter open  r refresh  q quit"
-}
-
-func shortPath(p string) string {
-	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home) {
-		return "~" + strings.TrimPrefix(p, home)
-	}
-	return p
-}
-
 // fail shows an error on the task screen so it can't scroll away unnoticed.
 func (m *app) fail(what string, err error) tea.Cmd {
 	m.scr, m.task, m.running, m.taskErr = scrTask, what, false, err
-	m.taskBack, m.afterOK = scrHome, nil
+	m.taskBack, m.afterOK = scrMain, nil
 	return nil
 }

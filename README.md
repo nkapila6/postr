@@ -72,15 +72,15 @@ LinkedIn logins last 60 days with no automatic renewal; postr warns you a few da
 
 ## The app
 
-Run `postr` with no arguments for a full-screen app. A sidebar on the left, and:
+Run `postr` with no arguments. Tabs along the top, switch with `1`-`6`, `tab`, or a click:
 
-- **Home**: what's in the folder you're in, how many clips each account still has to post, what's queued next, and your logins.
-- **Schedule this folder**: tick accounts and clips, pick how often and when to start, then check the timeline before anything goes out.
-- **Post to Instagram / LinkedIn**: a form with a proper multi-line editor for the caption.
-- **YouTube videos**: a filterable list (`/`) with status, length and views. Open one to edit its text, change visibility, publish, reschedule, read and reply to comments, add captions, a thumbnail or a playlist, or delete it.
-- **Queue**: Instagram and LinkedIn posts waiting for their time. `x` cancels one, `r` retries a failed one.
-
-Logging in stays on the command line (`postr auth ...`), since it prints a link and waits for the browser.
+- **Home**: every account in one timeline, coming up first (scheduled videos, queued posts), then what went out, plus failures. `s` schedules the folder you're in, `n` starts a post anywhere.
+- **YouTube / Instagram / LinkedIn**: your accounts for that platform sit in a row under the tabs (`[` `]` or click to switch), with that account's posts below. Enter opens one.
+  - YouTube: filter with `/`, `v` flips between all, scheduled and shorts. A video can be edited, published, rescheduled, captioned, thumbnailed, added to a playlist, deleted, and its comments read and replied to. `u` uploads, `s` stats, `p` playlists.
+  - Instagram: recent posts with likes and comments, and how much of the 50-a-day limit is used.
+  - LinkedIn: LinkedIn won't let apps read your own profile's posts, so this lists what postr posted (kept in `history.jsonl`). Company pages also show the page's posts. `d` deletes, `o` lists the pages you admin.
+- **Queue**: waiting, failed and sent Instagram/LinkedIn posts. Cancel, retry, post what's due now, or post a spec file.
+- **Accounts**: add accounts (`a`) or log in again (enter). Logging in hands the terminal to `postr auth` and comes back when it's done. The scheduler can be turned on and off here, and its log read.
 
 ## Scheduling a folder
 
