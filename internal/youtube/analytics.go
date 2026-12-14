@@ -168,3 +168,30 @@ func (c *Client) Retention(ctx context.Context, videoID, published string) ([]Re
 	}
 	return out, nil
 }
+
+// SubsByVideo is subscribers gained on each video's watch page, all time,
+// by video id. Only videos that gained or lost any are listed.
+func (c *Client) SubsByVideo(ctx context.Context) (map[string]int64, error) {
+	rows, err := c.report(ctx, url.Values{
+		"ids":        {"channel==MINE"},
+		"startDate":  {"2005-02-14"},
+		"endDate":    {time.Now().UTC().Format("2006-01-02")},
+		"metrics":    {"subscribersGained,subscribersLost"},
+		"dimensions": {"video"},
+		"sort":       {"-subscribersGained"},
+		"maxResults": {"200"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int64{}
+	for _, r := range rows {
+		if len(r) >= 3 {
+			id, _ := r[0].(string)
+			if n := int64(f64(r[1]) - f64(r[2])); n != 0 || f64(r[1]) > 0 {
+				out[id] = n
+			}
+		}
+	}
+	return out, nil
+}

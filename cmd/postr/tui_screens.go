@@ -32,6 +32,7 @@ func (i videoItem) FilterValue() string { return i.v.Title + " " + i.v.ID }
 type videoDelegate struct {
 	st  *styles
 	top int64 // most views in the list, so the bars compare
+	as  *acctStats
 }
 
 func (d videoDelegate) Height() int                         { return 1 }
@@ -42,12 +43,18 @@ func (d videoDelegate) Render(w io.Writer, m list.Model, index int, it list.Item
 	badge := d.badge(v)
 	views := fmt.Sprintf("%7d", v.Views)
 	title := v.Title
-	room := m.Width() - 32 - barW - 1
+	room := m.Width() - 32 - barW - 6
 	if room > 0 && len([]rune(title)) > room {
 		title = string([]rune(title)[:room-1]) + "..."
 	}
 	bar := lipgloss.NewStyle().Foreground(d.st.ytC).Render(inlineBar(float64(v.Views), float64(d.top), barW))
-	line := fmt.Sprintf("%s %6s %s %s  %s", badge, clock(v.Seconds), d.st.muted.Render(views), bar, title)
+	subs := "    "
+	if d.as != nil {
+		if n, ok := d.as.Subs[v.ID]; ok && n != 0 {
+			subs = lipgloss.NewStyle().Foreground(d.st.okC).Render(fmt.Sprintf("%4s", signed(n)))
+		}
+	}
+	line := fmt.Sprintf("%s %6s %s %s %s  %s", badge, clock(v.Seconds), d.st.muted.Render(views), bar, subs, title)
 	if index == m.Index() {
 		fmt.Fprint(w, d.st.selected.Render("> ")+line)
 		return

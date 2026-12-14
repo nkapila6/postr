@@ -36,7 +36,7 @@ func (m *app) tabKeys() []kb {
 		return []kb{{"arrows", "move day"}, {"< >", "month"}, {"t", "today"}, {"enter", "open the day"},
 			{"c", "back to the list"}, {"n", "new post"}}
 	}
-	return []kb{{"enter", "open item"}, {"s", "schedule this folder"}, {"e", "edit upload.md"}, {"F", "fill empty days"}, {"C", "comments inbox"}, {"n", "new post"}, {"c", "month calendar"}, {"L", "lanes"}, {"H", "activity heatmap"}, {"v", "stats, stats only, list"}, {"B", "best times"},
+	return []kb{{"enter", "open item"}, {"s", "schedule this folder"}, {"e", "edit upload.md"}, {"F", "fill empty days"}, {"C", "comments inbox"}, {"n", "new post"}, {"c", "month calendar"}, {"L", "lanes"}, {"H", "activity heatmap"}, {"v", "stats page or post list"}, {"B", "best times"},
 		{"< >", "week"}, {"t", "this week"}}
 }
 

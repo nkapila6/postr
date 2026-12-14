@@ -16,31 +16,43 @@ import (
 )
 
 type acctStats struct {
-	yt     map[string]youtube.ChannelStats
-	days   map[string][]youtube.Day // YouTube Analytics, last 28 days
-	igProf map[string]instagram.Profile
-	ins    map[string]instagram.Insights // by media id
+	YT     map[string]youtube.ChannelStats
+	Days   map[string][]youtube.Day // YouTube Analytics, last 28 days
+	IGProf map[string]instagram.Profile
+	Ins    map[string]instagram.Insights // by media id
 	// views by traffic source and by country, every YouTube account added up
-	traffic, countries map[string]int64
+	Traffic, Countries map[string]int64
+	Subs               map[string]int64  // subscribers gained, by YouTube video id
+	Titles             map[string]string // titles of videos older than the post lists
 	// notes say what's missing and how to get it, at most one per kind
-	noWatch, noInsights bool
-	loaded              bool
+	NoWatch, NoInsights bool
+	Loaded              bool
 }
 
 type acctStatsMsg acctStats
 
-func (m *app) loadAcctStats() tea.Cmd {
+func (m *app) loadAcctStats(force bool) tea.Cmd {
 	ctx := m.ctx
 	media := map[string][]instagram.Media{}
 	for k, v := range m.igMedia {
 		media[k] = v
 	}
+	known := map[string]bool{}
+	for _, vids := range m.ytVids {
+		for _, v := range vids {
+			known[v.ID] = true
+		}
+	}
 	return func() tea.Msg {
+		var hit acctStats
+		if !force && cacheGet("account-stats", statsTTL, &hit) {
+			return acctStatsMsg(hit)
+		}
 		ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 		defer cancel()
-		out := acctStats{yt: map[string]youtube.ChannelStats{}, days: map[string][]youtube.Day{},
-			traffic: map[string]int64{}, countries: map[string]int64{},
-			igProf: map[string]instagram.Profile{}, ins: map[string]instagram.Insights{}, loaded: true}
+		out := acctStats{YT: map[string]youtube.ChannelStats{}, Days: map[string][]youtube.Day{},
+			Traffic: map[string]int64{}, Countries: map[string]int64{}, Subs: map[string]int64{}, Titles: map[string]string{},
+			IGProf: map[string]instagram.Profile{}, Ins: map[string]instagram.Insights{}, Loaded: true}
 		var mu sync.Mutex
 		var wg sync.WaitGroup
 		var rows []statRow
@@ -58,26 +70,46 @@ func (m *app) loadAcctStats() tea.Cmd {
 					st, err := c.ChannelStats(ctx)
 					days, derr := c.Analytics(ctx, 28)
 					var src, geo []youtube.Share
+					var subs map[string]int64
 					if derr == nil {
 						src, _ = c.TrafficSources(ctx, 28)
 						geo, _ = c.Countries(ctx, 28)
+						subs, _ = c.SubsByVideo(ctx)
+					}
+					// titles for videos older than the post list
+					var missing []string
+					for id := range subs {
+						if !known[id] {
+							missing = append(missing, id)
+						}
+					}
+					var old []youtube.Video
+					for i := 0; i < len(missing); i += 50 {
+						vs, _ := c.Videos(ctx, missing[i:min(i+50, len(missing))])
+						old = append(old, vs...)
 					}
 					mu.Lock()
+					for id, n := range subs {
+						out.Subs[id] = n
+					}
+					for _, v := range old {
+						out.Titles[v.ID] = v.Title
+					}
 					for _, s := range src {
-						out.traffic[s.Key] += s.Views
+						out.Traffic[s.Key] += s.Views
 					}
 					for _, s := range geo {
-						out.countries[s.Key] += s.Views
+						out.Countries[s.Key] += s.Views
 					}
 					defer mu.Unlock()
 					if err == nil {
-						out.yt[a.name] = st
+						out.YT[a.name] = st
 						rows = append(rows, statRow{At: now, Platform: "followers", Account: a.name, ID: "youtube:" + a.name, Views: st.Views, Likes: st.Subscribers})
 					}
 					if errors.Is(derr, youtube.ErrNoAnalytics) {
-						out.noWatch = true
+						out.NoWatch = true
 					} else if derr == nil {
-						out.days[a.name] = days
+						out.Days[a.name] = days
 					}
 				case "instagram":
 					c, err := instagram.Open(a.name)
@@ -100,18 +132,19 @@ func (m *app) loadAcctStats() tea.Cmd {
 					mu.Lock()
 					defer mu.Unlock()
 					if err == nil {
-						out.igProf[a.name] = p
+						out.IGProf[a.name] = p
 						rows = append(rows, statRow{At: now, Platform: "followers", Account: a.name, ID: "instagram:" + a.name, Likes: p.Followers})
 					}
-					out.noInsights = out.noInsights || denied
+					out.NoInsights = out.NoInsights || denied
 					for k, v := range ins {
-						out.ins[k] = v
+						out.Ins[k] = v
 					}
 				}
 			}()
 		}
 		wg.Wait()
 		recordStats(rows)
+		cacheSet("account-stats", out)
 		return acctStatsMsg(out)
 	}
 }

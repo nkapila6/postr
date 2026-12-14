@@ -135,5 +135,7 @@ func inlineBar(v, top float64, w int) string {
 	if top <= 0 {
 		return strings.Repeat(" ", w)
 	}
-	return plot.InlineBar{Value: v, Max: top, Style: plot.InlineBlocks}.Draw(w, 1, chartMode).String()
+	s := plot.InlineBar{Value: v, Max: top, Style: plot.InlineBlocks}.Draw(w, 1, chartMode).String()
+	// the grid trims trailing blanks; pad so the next column lines up
+	return s + strings.Repeat(" ", max(0, w-len([]rune(s))))
 }

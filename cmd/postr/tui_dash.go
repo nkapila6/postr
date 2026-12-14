@@ -18,9 +18,9 @@ const dashDays = 30
 
 // dpost is a published post flattened across platforms.
 type dpost struct {
-	platform, account, title string
-	at                       time.Time
-	views, likes, comments   int64
+	platform, account, title, id string
+	at                           time.Time
+	views, likes, comments       int64
 }
 
 func (m *app) dashPosts() []dpost {
@@ -31,7 +31,7 @@ func (m *app) dashPosts() []dpost {
 			if err != nil || v.Scheduled() {
 				continue
 			}
-			out = append(out, dpost{"youtube", acc, v.Title, t, v.Views, v.Likes, v.Comments})
+			out = append(out, dpost{"youtube", acc, v.Title, v.ID, t, v.Views, v.Likes, v.Comments})
 		}
 	}
 	for acc, media := range m.igMedia {
@@ -40,7 +40,7 @@ func (m *app) dashPosts() []dpost {
 			if err != nil {
 				continue
 			}
-			out = append(out, dpost{"instagram", acc, firstLine(x.Caption), t, m.astats.ins[x.ID].Views, x.Likes, x.Comments})
+			out = append(out, dpost{"instagram", acc, firstLine(x.Caption), x.ID, t, m.astats.Ins[x.ID].Views, x.Likes, x.Comments})
 		}
 	}
 	return out
@@ -95,7 +95,7 @@ func (m *app) dashTiles(mw int) string {
 		}
 		switch a.platform {
 		case "youtube":
-			st, ok := m.astats.yt[a.name]
+			st, ok := m.astats.YT[a.name]
 			if !ok {
 				big = "..."
 			} else {
@@ -105,7 +105,7 @@ func (m *app) dashTiles(mw int) string {
 				}
 				small = short(int(st.Views)) + " views all time"
 			}
-			if days := m.astats.days[a.name]; len(days) > 0 {
+			if days := m.astats.Days[a.name]; len(days) > 0 {
 				var mins, views int64
 				for _, d := range days {
 					mins += d.Minutes
@@ -116,7 +116,7 @@ func (m *app) dashTiles(mw int) string {
 				small += fmt.Sprintf("\n%s, %s likes in 30d", plural(int(recent), "post"), short(int(likes)))
 			}
 		case "instagram":
-			p, ok := m.astats.igProf[a.name]
+			p, ok := m.astats.IGProf[a.name]
 			if !ok {
 				big = "..."
 			} else {
@@ -152,9 +152,9 @@ func (m *app) dashCharts(mw int) string {
 	var series []plot.Series
 	var labels []string
 	title := "Views, last 30 days"
-	if len(m.astats.days) > 0 {
+	if len(m.astats.Days) > 0 {
 		vals, lab := perDay(dashDays, func(put func(time.Time, float64)) {
-			for _, days := range m.astats.days {
+			for _, days := range m.astats.Days {
 				for _, d := range days {
 					put(d.Date, float64(d.Views))
 				}
@@ -227,7 +227,10 @@ func (m *app) dashCharts(mw int) string {
 			bar := plot.InlineBar{Value: float64(p.views), Max: float64(top[0].views), Role: platformRole("youtube"), Track: true}
 			paste(g, bar.Draw(bw, 1, chartMode), 0, i)
 			g.TextRight(bw+7, i, short(int(p.views)), plot.Fg, false)
-			g.Text(bw+8, i, oneLine(p.title, tw-bw-8), plot.Mute, false)
+			if n := m.astats.Subs[p.id]; n != 0 {
+				g.TextRight(bw+12, i, signed(n), plot.Success, false)
+			}
+			g.Text(bw+13, i, oneLine(p.title, tw-bw-13), plot.Mute, false)
 		}
 		cols = append(cols, box("Top YouTube posts, 30 days", m.draw(g), tw))
 	}
@@ -261,40 +264,16 @@ func (m *app) dashPulse(mw int) string {
 // dashNotes says what more data a new login would unlock.
 func (m *app) dashNotes() string {
 	var n []string
-	if m.astats.noWatch {
+	if m.astats.NoWatch {
 		n = append(n, "watch time: log in to YouTube again (Accounts, 6) to allow analytics")
 	}
-	if m.astats.noInsights {
+	if m.astats.NoInsights {
 		n = append(n, "Instagram views and reach need the insights permission on the token")
 	}
 	if len(n) == 0 {
 		return ""
 	}
 	return m.st.muted.Render(strings.Join(n, "   ·   "))
-}
-
-// dashboard is the whole block, sized to fit `room` rows. It drops the
-// biggest pieces first on short terminals.
-func (m *app) dashboard(mw, room int) (string, int) {
-	var parts []string
-	used := 0
-	add := func(s string) bool {
-		h := lipgloss.Height(s)
-		if s == "" || used+h > room {
-			return false
-		}
-		parts = append(parts, s)
-		used += h
-		return true
-	}
-	add(m.dashTiles(mw))
-	add(m.dashCharts(mw))
-	add(m.dashReach(mw))
-	add(m.dashPulse(mw))
-	if notes := m.dashNotes(); notes != "" {
-		add(notes)
-	}
-	return strings.Join(parts, "\n"), used + max(0, len(parts)-1)
 }
 
 // paste copies a chart grid into a bigger one at x, y.
@@ -328,22 +307,22 @@ var sourceName = map[string]string{
 // dashReach is where YouTube views came from: the traffic sources as a donut,
 // and countries on a world map with the top few listed.
 func (m *app) dashReach(mw int) string {
-	if len(m.astats.traffic) == 0 && len(m.astats.countries) == 0 {
+	if len(m.astats.Traffic) == 0 && len(m.astats.Countries) == 0 {
 		return ""
 	}
 	const h = 11
 	var cols []string
 	left := mw
-	if len(m.astats.traffic) > 0 {
-		keys := make([]string, 0, len(m.astats.traffic))
-		for k := range m.astats.traffic {
+	if len(m.astats.Traffic) > 0 {
+		keys := make([]string, 0, len(m.astats.Traffic))
+		for k := range m.astats.Traffic {
 			keys = append(keys, k)
 		}
-		sort.Slice(keys, func(a, b int) bool { return m.astats.traffic[keys[a]] > m.astats.traffic[keys[b]] })
+		sort.Slice(keys, func(a, b int) bool { return m.astats.Traffic[keys[a]] > m.astats.Traffic[keys[b]] })
 		var vals []float64
 		var labels []string
 		for _, k := range keys {
-			vals = append(vals, float64(m.astats.traffic[k]))
+			vals = append(vals, float64(m.astats.Traffic[k]))
 			labels = append(labels, or(sourceName[k], strings.ToLower(strings.ReplaceAll(k, "_", " "))))
 		}
 		pw := min(50, left)
@@ -352,17 +331,17 @@ func (m *app) dashReach(mw int) string {
 			m.st.section.Render("Where YouTube views come from, 28 days")+"\n"+m.draw(pie.Draw(pw, h, chartMode))))
 		left -= pw + 2
 	}
-	if len(m.astats.countries) > 0 && left >= 50 {
+	if len(m.astats.Countries) > 0 && left >= 50 {
 		vals := map[string]float64{}
-		keys := make([]string, 0, len(m.astats.countries))
-		for k, v := range m.astats.countries {
+		keys := make([]string, 0, len(m.astats.Countries))
+		for k, v := range m.astats.Countries {
 			if v > 0 {
 				vals[k] = float64(v)
 				keys = append(keys, k)
 			}
 		}
 		sort.Slice(keys, func(a, b int) bool { return vals[keys[a]] > vals[keys[b]] })
-		listW := 16
+		listW := 32
 		mapW := min(72, left-listW-2)
 		world := plot.Map{Values: vals, Log: true}
 		_, rows := world.Fit(mapW, h, chartMode)
@@ -373,10 +352,135 @@ func (m *app) dashReach(mw int) string {
 			total += v
 		}
 		for i, k := range keys[:min(h, len(keys))] {
-			g.Text(mapW+2, i, k, plot.Fg, true)
+			g.Text(mapW+2, i, oneLine(or(countryName[strings.ToUpper(k)], k), listW-12), plot.Fg, true)
 			g.TextRight(mapW+2+listW, i, fmt.Sprintf("%s  %2.0f%%", short(int(vals[k])), vals[k]*100/total), plot.Mute, false)
 		}
-		cols = append(cols, m.st.section.Render("Views by country, 28 days")+"\n"+m.draw(g))
+		cols = append(cols, lipgloss.NewStyle().Width(g.W+2).Render(m.st.section.Render("Views by country, 28 days")+"\n"+m.draw(g)))
+		left -= g.W + 2
+	}
+	if left >= 36 && len(m.astats.Subs) > 0 {
+		cols = append(cols, m.st.section.Render("Videos that brought subscribers")+"\n"+m.subsList(left, h))
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, cols...)
+}
+
+// subsList ranks every YouTube video by subscribers gained, all time.
+func (m *app) subsList(w, h int) string {
+	title := map[string]string{}
+	for _, vids := range m.ytVids {
+		for _, v := range vids {
+			title[v.ID] = v.Title
+		}
+	}
+	ids := make([]string, 0, len(m.astats.Subs))
+	for id, n := range m.astats.Subs {
+		if n > 0 {
+			ids = append(ids, id)
+		}
+	}
+	sort.Slice(ids, func(a, b int) bool { return m.astats.Subs[ids[a]] > m.astats.Subs[ids[b]] })
+	g := plot.NewGrid(w, h)
+	for i, id := range ids[:min(h, len(ids))] {
+		g.TextRight(4, i, signed(m.astats.Subs[id]), plot.Success, true)
+		g.Text(5, i, oneLine(or(title[id], or(m.astats.Titles[id], id)), w-5), plot.Fg, false)
+	}
+	return m.draw(g)
+}
+
+// fullDashboard is Home's default view: every stat in one scrollable page.
+func (m *app) fullDashboard(mw int) string {
+	var parts []string
+	add := func(s string) {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	add(m.dashTiles(mw))
+	add(m.dashCharts(mw))
+	add(m.dashReach(mw))
+	add(m.dashActivity(mw))
+	add(m.dashBestTimes())
+	add(m.dashPulse(mw))
+	add(m.dashNotes())
+	return strings.Join(parts, "\n\n")
+}
+
+// dashActivity is the activity heatmap next to what's going out next.
+func (m *app) dashActivity(mw int) string {
+	posts := map[string]int{}
+	from := midnight(time.Now()).AddDate(0, 0, -7*heatWeeks)
+	var next []tlItem
+	for _, it := range m.timeline() {
+		if it.at.After(time.Now()) {
+			next = append(next, it)
+			continue
+		}
+		if !it.at.IsZero() && it.at.After(from) && it.job == nil {
+			posts[dayKey(it.at)]++
+		}
+	}
+	longest, current := streaks(posts)
+	heat := m.st.section.Render("Posts per day, 26 weeks") + m.st.muted.Render(fmt.Sprintf("   run %d days, best %d", current, longest)) + "\n" + m.heatGrid(posts)
+	hw := lipgloss.Width(heat) + 4
+	if mw-hw < 40 {
+		return heat
+	}
+	sort.Slice(next, func(a, b int) bool { return next[a].at.Before(next[b].at) })
+	var b strings.Builder
+	b.WriteString(m.st.section.Render("Up next") + m.st.muted.Render(fmt.Sprintf("   %d waiting, v for the full list", len(next))) + "\n")
+	w := mw - hw
+	for _, it := range next[:min(10, len(next))] {
+		p := strings.Split(it.platform, ",")[0]
+		acc := lipgloss.NewStyle().Foreground(m.st.platformColor(p)).Render(fmt.Sprintf("%-16s", oneLine(it.account, 16)))
+		b.WriteString(m.st.muted.Render(fmt.Sprintf("%-14s", when(it.at))) + " " + acc + " " + oneLine(it.title, max(10, w-33)) + "\n")
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(hw).Render(heat), strings.TrimRight(b.String(), "\n"))
+}
+
+// dashBestTimes is one line per account: the hour its posts do best at.
+func (m *app) dashBestTimes() string {
+	var lines []string
+	line := func(label, what string, pts map[int][]int, c lipgloss.Style) {
+		hs := bestHours(pts)
+		if len(hs) == 0 {
+			return
+		}
+		h := hs[0]
+		lines = append(lines, c.Render(fmt.Sprintf("%-22s", label))+fmt.Sprintf(" best around %02d:00", h.hour)+
+			m.st.muted.Render(fmt.Sprintf("   avg %s %s over %d posts", short(h.total/h.posts), what, h.posts)))
+	}
+	yt := lipgloss.NewStyle().Foreground(m.st.ytC)
+	ig := lipgloss.NewStyle().Foreground(m.st.igC)
+	accs := make([]string, 0, len(m.ytVids))
+	for a := range m.ytVids {
+		accs = append(accs, a)
+	}
+	sort.Strings(accs)
+	for _, acc := range accs {
+		pts := map[int][]int{}
+		for _, v := range m.ytVids[acc] {
+			if t, err := time.Parse(time.RFC3339, v.Published); err == nil && !v.Scheduled() && time.Since(t) > 48*time.Hour {
+				pts[t.Local().Hour()] = append(pts[t.Local().Hour()], int(v.Views))
+			}
+		}
+		line("YT "+acc, "views", pts, yt)
+	}
+	accs = accs[:0]
+	for a := range m.igMedia {
+		accs = append(accs, a)
+	}
+	sort.Strings(accs)
+	for _, acc := range accs {
+		pts := map[int][]int{}
+		for _, x := range m.igMedia[acc] {
+			if t, err := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp); err == nil && time.Since(t) > 48*time.Hour {
+				pts[t.Local().Hour()] = append(pts[t.Local().Hour()], int(x.Likes))
+			}
+		}
+		line("IG "+acc, "likes", pts, ig)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return m.st.section.Render("Best times") + m.st.muted.Render("   B for the weekday by hour map") + "\n" + strings.Join(lines, "\n")
 }

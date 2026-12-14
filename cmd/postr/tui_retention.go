@@ -37,9 +37,16 @@ func (m *app) fetchRetention() tea.Cmd {
 	}
 	ctx := m.ctx
 	return func() tea.Msg {
+		var pts []youtube.RetentionPoint
+		if cacheGet("retention-"+v.ID, retTTL, &pts) {
+			return retentionMsg{v.ID, pts, nil}
+		}
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		pts, err := c.Retention(ctx, v.ID, v.Published)
+		if err == nil {
+			cacheSet("retention-"+v.ID, pts)
+		}
 		return retentionMsg{v.ID, pts, err}
 	}
 }

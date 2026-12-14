@@ -37,8 +37,8 @@ Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The keys for each
 
 | Key | View |
 |---|---|
-| | stats on top, then every post in one list |
-| `v` | cycle: stats and list, stats only, list only |
+| | every stat on one page, scroll with j/k, the wheel or page keys |
+| `v` | switch between the stats page and the full post list |
 | `c` | month calendar, enter on a day shows its posts as picture cards |
 | `L` | lanes: one row per account, one column per day |
 | `H` | activity heatmap for the last 6 months |
@@ -49,12 +49,16 @@ Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The keys for each
 
 - a tile per account: subscribers or followers, the change over the last week, posts and likes in the last 30 days
 - views over the last 30 days, posts by account (donut), your top YouTube posts
-- where YouTube views come from (Shorts feed, search, other sites...) and a world map of views by country
+- where YouTube views come from (Shorts feed, search, other sites...) and a world map of views by country, with the top countries named
+- the videos that brought in subscribers, all time (also shown as +N next to each video in the YouTube tab)
+- posts per day for 26 weeks, what's going out next, and each account's best hour to post
 - a posting pulse: posts sent per day above the line, the likes they got below
 - a post's own page has a line chart of its views or likes over time, from the daily snapshots
 - a video's page has its audience retention curve: how many viewers are still watching at each point, and when half of them are gone
 
-Watch time, traffic sources, countries and retention come from the YouTube Analytics API (see Logging in). YouTube's numbers run about 2 days behind, so brand new videos show "no data yet".
+Watch time, traffic sources, countries, subscribers per video and retention come from the YouTube Analytics API (see Logging in). YouTube's numbers run about 2 days behind, so brand new videos show "no data yet".
+
+API answers are cached in `~/.config/postr/cache` so reopening postr doesn't refetch everything: post lists for 15 minutes, account stats for 6 hours, retention for a day. `r` refetches.
 
 Charts are drawn with [tuios plot](https://tuios.dev/docs/libraries/plot) in your theme's colours.
 

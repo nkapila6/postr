@@ -76,11 +76,22 @@ func (m *app) loadAcc(a acct, force bool) tea.Cmd {
 			return func() tea.Msg { return ytLoaded{acc: a.name, err: err} }
 		}
 		return func() tea.Msg {
+			var vids []youtube.Video
+			if !force && cacheGet("yt-list-"+a.name, listTTL, &vids) {
+				return ytLoaded{a.name, vids, nil}
+			}
 			vids, err := c.List(ctx, 50)
+			if err == nil {
+				cacheSet("yt-list-"+a.name, vids)
+			}
 			return ytLoaded{a.name, vids, err}
 		}
 	case "instagram":
 		return func() tea.Msg {
+			var hit igCached
+			if !force && cacheGet("ig-list-"+a.name, listTTL, &hit) {
+				return igLoaded{a.name, hit.Media, hit.Used, hit.Total, nil}
+			}
 			c, err := instagram.Open(a.name)
 			if err != nil {
 				return igLoaded{acc: a.name, err: err}
@@ -90,6 +101,7 @@ func (m *app) loadAcc(a acct, force bool) tea.Cmd {
 				return igLoaded{acc: a.name, err: err}
 			}
 			used, total, _ := c.Quota(ctx)
+			cacheSet("ig-list-"+a.name, igCached{media, used, total})
 			return igLoaded{a.name, media, used, total, nil}
 		}
 	case "linkedin":
@@ -216,7 +228,7 @@ func (m *app) setVideos() {
 	for _, v := range m.ytVids[acc] {
 		top = max(top, v.Views)
 	}
-	m.vlist = list.New(items, videoDelegate{&m.st, top}, mw-m.previewW(mw), mh-2)
+	m.vlist = list.New(items, videoDelegate{st: &m.st, top: top, as: &m.astats}, mw-m.previewW(mw), mh-2)
 	m.vlist.SetShowTitle(false)
 	m.vlist.SetShowHelp(false)
 	m.vlist.SetStatusBarItemName("video", "videos")
@@ -296,6 +308,9 @@ func (m *app) openVideo(v youtube.Video) {
 	m.video = v
 	facts := []string{videoDelegate{st: &m.st}.badge(v) + " " + m.st.muted.Render("https://youtu.be/"+v.ID)}
 	line := fmt.Sprintf("%s long   %d views   %d likes   %d comments", clock(v.Seconds), v.Views, v.Likes, v.Comments)
+	if n, ok := m.astats.Subs[v.ID]; ok {
+		line += fmt.Sprintf("   %s subscribers", signed(n))
+	}
 	if v.Scheduled() {
 		if t, err := time.Parse(time.RFC3339, v.PublishAt); err == nil {
 			line = "goes public " + when(t) + "   " + line

@@ -126,7 +126,9 @@ type app struct {
 	// Home: c flips between the list (with the week strip) and the month
 	homeCal   bool
 	homeLanes bool // L: lanes view, wins over homeCal
-	homeView  int  // v cycles: 0 stats and list, 1 stats only, 2 list only
+	homeView  int  // v toggles: 0 the stats page, 1 the post list
+	dashTop   int  // scroll offset of the stats page
+	dashMax   int
 	lanes     laneState
 	calDay    time.Time
 	weekOff   int
@@ -296,7 +298,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if !m.asked && len(m.ytVids)+len(m.igMedia) > 0 && !m.anyLoading() {
 		m.asked = true
-		cmd = tea.Batch(cmd, m.loadAcctStats())
+		cmd = tea.Batch(cmd, m.loadAcctStats(false))
 	}
 	return model, tea.Batch(cmd, m.wantThumbs())
 }
@@ -551,7 +553,7 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "r":
 		m.flash = "refreshing"
-		return m, tea.Batch(loadHome(m.dir), loadJobs, m.loadTab(true), m.loadAcctStats())
+		return m, tea.Batch(loadHome(m.dir), loadJobs, m.loadTab(true), m.loadAcctStats(true))
 	}
 	switch m.tab {
 	case tabYT:

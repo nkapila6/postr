@@ -293,18 +293,20 @@ func (m *app) viewHome(mw, mh int) string {
 		return b.String() + m.monthGrid(days, mw, mh-6)
 	}
 	listH := mh - 7
-	if m.homeView == 1 {
-		dash, _ := m.dashboard(mw, mh-6)
-		return b.String() + dash
-	}
-	if m.homeView == 0 && mh >= 30 {
-		// the dashboard gets what's left after a usable list (about 8 rows)
-		dash, n := m.dashboard(mw, mh-7-14)
-		if n > 0 {
-			b.WriteString(dash + "\n")
-			listH -= n + 1
+	if m.homeView == 0 {
+		// the stats page scrolls as a whole: j/k, page keys, the wheel
+		lines := strings.Split(b.String()+m.fullDashboard(mw), "\n")
+		room := mh - 1
+		m.dashMax = max(0, len(lines)-room)
+		m.dashTop = min(max(0, m.dashTop), m.dashMax)
+		out := strings.Join(lines[m.dashTop:min(len(lines), m.dashTop+room)], "\n")
+		hint := "v post list"
+		if m.dashMax > 0 {
+			hint = fmt.Sprintf("j/k or wheel to scroll (%d%%)   ", (m.dashTop*100)/m.dashMax) + hint
 		}
-	} else if mh >= 22 {
+		return out + "\n" + m.st.muted.Render(hint)
+	}
+	if mh >= 22 {
 		wk := "Next 7 days"
 		if m.weekOff != 0 {
 			wk = midnight(time.Now()).AddDate(0, 0, 7*m.weekOff).Format("Week of Jan 02")
@@ -378,9 +380,31 @@ func (m *app) keyHome(key string) tea.Cmd {
 		return nil
 	}
 	if key == "v" {
-		m.homeView = (m.homeView + 1) % 3
+		m.homeView = (m.homeView + 1) % 2
 		return nil
 	}
+	if m.homeView == 0 && !m.homeCal && !m.homeLanes {
+		_, mh := m.mainSize()
+		switch key {
+		case "down", "j":
+			m.dashTop++
+		case "up", "k":
+			m.dashTop--
+		case "pgdown", "space", "ctrl+d":
+			m.dashTop += mh / 2
+		case "pgup", "ctrl+u":
+			m.dashTop -= mh / 2
+		case "home":
+			m.dashTop = 0
+		case "end":
+			m.dashTop = m.dashMax
+		default:
+			goto rest
+		}
+		m.dashTop = min(max(0, m.dashTop), m.dashMax)
+		return nil
+	}
+rest:
 	if m.homeLanes {
 		return m.keyLanes(key, items)
 	}
