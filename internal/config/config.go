@@ -11,11 +11,13 @@ import (
 func Dir() (string, error) {
 	dir := os.Getenv("POSTR_HOME")
 	if dir == "" {
-		base, err := os.UserConfigDir()
+		// ~/.config/postr on every OS: one obvious place, rather than
+		// ~/Library/Application Support on macOS
+		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
-		dir = filepath.Join(base, "postr")
+		dir = filepath.Join(home, ".config", "postr")
 	}
 	// 0700: tokens live here, nobody else should read them
 	if err := os.MkdirAll(dir, 0o700); err != nil {

@@ -29,6 +29,11 @@ type Item struct {
 	Playlist    string   `json:"playlist,omitempty"`
 	Category    string   `json:"category,omitempty"`
 
+	// Instagram and LinkedIn text. Empty means "use the next best thing": see Caption and Post.
+	Instagram     string   `json:"instagram,omitempty"`
+	LinkedIn      string   `json:"linkedin,omitempty"`
+	Collaborators []string `json:"collaborators,omitempty"` // Instagram usernames
+
 	Path string `json:"-"` // resolved file on disk, empty if missing
 }
 
@@ -133,44 +138,106 @@ func loadMarkdown(path string) ([]Item, error) {
 		if i+1 < len(locs) {
 			end = locs[i+1][0]
 		}
-		body := text[l[1]:end]
-		if j := strings.Index(body, "**YouTube**"); j >= 0 {
-			body = body[j+len("**YouTube**"):]
-			for _, next := range []string{"**Instagram**", "**LinkedIn**", "**TikTok**", "**X**"} {
-				if k := strings.Index(body, next); k >= 0 {
-					body = body[:k]
+		section := text[l[1]:end]
+		// stop at a horizontal rule or the next ## heading
+		if k := sectionEnd.FindStringIndex(section); k != nil {
+			section = section[:k[0]]
+		}
+		yt := block(section, "**YouTube**")
+		if yt == "" && !strings.Contains(section, "**Instagram**") && !strings.Contains(section, "**LinkedIn**") {
+			yt = section // no platform headers at all: the whole section is YouTube's
+		}
+		it := Item{File: text[l[2]:l[3]]}
+		if m := mdTitle.FindStringSubmatch(yt); m != nil {
+			it.Title = strings.TrimSpace(m[1])
+			if _, d, ok := strings.Cut(yt, "**Description:**"); ok {
+				it.Description = strings.TrimSpace(d)
+			}
+			if t := mdTags.FindStringSubmatch(yt); t != nil {
+				for _, x := range strings.Split(t[1], ",") {
+					it.Tags = append(it.Tags, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(x), "#")))
+				}
+			} else if it.Description != "" {
+				// hashtags on the description's last line double as tags
+				lines := strings.Split(it.Description, "\n")
+				for _, h := range hashtag.FindAllStringSubmatch(lines[len(lines)-1], -1) {
+					it.Tags = append(it.Tags, h[1])
 				}
 			}
 		}
-		// stop at a horizontal rule or the next heading
-		if k := regexp.MustCompile(`(?m)^(---|## )`).FindStringIndex(body); k != nil {
-			body = body[:k[0]]
-		}
-		m := mdTitle.FindStringSubmatch(body)
-		if m == nil {
-			continue // a section with no YouTube title isn't meant for YouTube
-		}
-		it := Item{File: text[l[2]:l[3]], Title: strings.TrimSpace(m[1])}
-		if _, d, ok := strings.Cut(body, "**Description:**"); ok {
-			it.Description = strings.TrimSpace(d)
-		}
-		if t := mdTags.FindStringSubmatch(body); t != nil {
-			for _, x := range strings.Split(t[1], ",") {
-				it.Tags = append(it.Tags, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(x), "#")))
+		it.Instagram = unfence(block(section, "**Instagram**"))
+		it.LinkedIn = unfence(block(section, "**LinkedIn**"))
+		if m := mdCollab.FindStringSubmatch(section); m != nil {
+			for _, u := range strings.Split(m[1], ",") {
+				if u = strings.TrimPrefix(strings.TrimSpace(u), "@"); u != "" {
+					it.Collaborators = append(it.Collaborators, u)
+				}
 			}
-		} else if it.Description != "" {
-			// hashtags on the description's last line double as tags
-			lines := strings.Split(it.Description, "\n")
-			for _, h := range hashtag.FindAllStringSubmatch(lines[len(lines)-1], -1) {
-				it.Tags = append(it.Tags, h[1])
-			}
+			it.Instagram = strings.TrimSpace(mdCollab.ReplaceAllString(it.Instagram, ""))
+		}
+		if it.Title == "" && it.Instagram == "" && it.LinkedIn == "" {
+			continue
 		}
 		items = append(items, it)
 	}
 	if len(items) == 0 {
-		return nil, errors.New(path + ": no \"### file.mp4\" sections with a **Title:** line")
+		return nil, errors.New(path + ": no \"### file.mp4\" sections with a **Title:** line or an **Instagram**/**LinkedIn** block")
 	}
 	return items, nil
+}
+
+var (
+	sectionEnd = regexp.MustCompile(`(?m)^(---|## )`)
+	mdCollab   = regexp.MustCompile(`(?m)^\*\*Collaborators:?\*\*:? *(.+)$`)
+	platforms  = []string{"**YouTube**", "**Instagram**", "**LinkedIn**", "**TikTok**", "**X**"}
+)
+
+// block returns the text after a "**Platform**" header, up to the next platform header.
+func block(section, header string) string {
+	i := strings.Index(section, header)
+	if i < 0 {
+		return ""
+	}
+	body := section[i+len(header):]
+	for _, next := range platforms {
+		if k := strings.Index(body, next); k >= 0 {
+			body = body[:k]
+		}
+	}
+	return strings.TrimSpace(body)
+}
+
+// unfence takes the inside of a ``` code block if there is one, so captions
+// written in fences (to keep markdown from mangling them) come out verbatim.
+func unfence(s string) string {
+	start := strings.Index(s, "```")
+	if start < 0 {
+		return strings.TrimSpace(s)
+	}
+	rest := s[start+3:]
+	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+		rest = rest[nl+1:] // drop the info string, e.g. ```text
+	}
+	if end := strings.Index(rest, "```"); end >= 0 {
+		rest = rest[:end]
+	}
+	return strings.TrimSpace(rest)
+}
+
+// Caption is the Instagram caption: its own block, else the YouTube description.
+func (it Item) Caption() string {
+	if it.Instagram != "" {
+		return it.Instagram
+	}
+	return it.Description
+}
+
+// Post is the LinkedIn text: its own block, else the Instagram caption, else the YouTube description.
+func (it Item) Post() string {
+	if it.LinkedIn != "" {
+		return it.LinkedIn
+	}
+	return it.Caption()
 }
 
 func loadBare(dir string) ([]Item, error) {

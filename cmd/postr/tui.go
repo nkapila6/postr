@@ -6,85 +6,107 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/nkapila6/postr/internal/folder"
+	"github.com/nkapila6/postr/internal/instagram"
+	"github.com/nkapila6/postr/internal/linkedin"
+	"github.com/nkapila6/postr/internal/post"
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
 // cmdTUI is a menu over the same functions the subcommands use.
 func cmdTUI(ctx context.Context) error {
-	accs, err := youtube.Accounts()
-	if err != nil {
-		return err
-	}
-	if len(accs) == 0 {
-		fmt.Println("No YouTube channel signed in yet. Run: postr auth youtube --account NAME")
+	yts, _ := youtube.Accounts()
+	igs, _ := instagram.Accounts()
+	lis, _ := linkedin.Accounts()
+	if len(yts)+len(igs)+len(lis) == 0 {
+		fmt.Println("Nothing logged in yet. Start with one of:")
+		fmt.Println("  postr auth youtube --account NAME")
+		fmt.Println("  postr auth instagram --account NAME")
+		fmt.Println("  postr auth linkedin --account NAME")
 		return nil
 	}
-	acc := accs[0]
-	if def := os.Getenv("POSTR_YT_ACCOUNT"); def != "" {
-		for _, a := range accs {
-			if a.Name == def {
-				acc = a
-			}
+	var yt *youtube.Client // opened on first use, then kept until you switch
+	useYT := func() (*youtube.Client, error) {
+		if yt != nil {
+			return yt, nil
 		}
-	}
-	if len(accs) > 1 {
-		if acc, err = pickAccount(accs); err != nil {
-			return nil
+		name, err := chooseAccount("")
+		if err != nil {
+			return nil, err
 		}
-	}
-	yt, err := youtube.Open(acc.Name)
-	if err != nil {
-		return err
+		yt, err = youtube.Open(name)
+		return yt, err
 	}
 
 	for {
 		cwd, _ := os.Getwd()
+		header := "postr"
+		if yt != nil {
+			header += "  (YouTube: " + yt.Account + ")"
+		}
 		items := []string{
 			"Schedule this folder (" + filepath.Base(cwd) + ")",
-			"Upload one video",
-			"My videos",
-			"Scheduled videos",
-			"Stats",
-			"Playlists",
-			"Switch channel",
+			"Post to Instagram",
+			"Post to LinkedIn",
+			"YouTube: upload one video",
+			"YouTube: my videos",
+			"YouTube: scheduled videos",
+			"YouTube: stats",
+			"YouTube: playlists",
+			"YouTube: switch channel",
+			"Instagram: recent posts",
+			"Queue (Instagram and LinkedIn posts waiting to go out)",
+			"Accounts",
 			"Quit",
 		}
 		fmt.Println()
-		switch pick(fmt.Sprintf("postr  %s", or(acc.Channel, acc.Name)), items) {
-		case 0:
-			report(tuiSchedule(ctx, yt, cwd))
-		case 1:
-			report(tuiUpload(ctx, yt))
-		case 2:
-			report(tuiVideos(ctx, yt, false))
-		case 3:
-			report(tuiVideos(ctx, yt, true))
-		case 4:
-			vids, err := yt.List(ctx, 50)
+		choice := pick(header, items)
+		withYT := func(f func(*youtube.Client) error) {
+			c, err := useYT()
 			if err == nil {
-				err = printStats(vids)
+				err = f(c)
 			}
 			report(err)
-			pause()
+		}
+		switch choice {
+		case 0:
+			report(tuiSchedule(ctx, cwd))
+		case 1:
+			report(tuiPostIG(ctx))
+		case 2:
+			report(tuiPostLI(ctx))
+		case 3:
+			withYT(func(c *youtube.Client) error { return tuiUpload(ctx, c) })
+		case 4:
+			withYT(func(c *youtube.Client) error { return tuiVideos(ctx, c, false) })
 		case 5:
-			report(tuiPlaylists(ctx, yt))
+			withYT(func(c *youtube.Client) error { return tuiVideos(ctx, c, true) })
 		case 6:
-			if len(accs) < 2 {
-				fmt.Println("only one channel signed in; add one with postr auth youtube --account NAME")
-				continue
-			}
-			a, err := pickAccount(accs)
-			if err != nil {
-				continue
-			}
-			if c, err := youtube.Open(a.Name); err == nil {
-				acc, yt = a, c
-			} else {
-				report(err)
-			}
+			withYT(func(c *youtube.Client) error {
+				vids, err := c.List(ctx, 50)
+				if err == nil {
+					err = printStats(vids)
+				}
+				pause()
+				return err
+			})
+		case 7:
+			withYT(func(c *youtube.Client) error { return tuiPlaylists(ctx, c) })
+		case 8:
+			yt = nil
+			withYT(func(*youtube.Client) error { return nil })
+		case 9:
+			report(cmdIG(ctx, []string{"list", "-n", "15"}))
+			pause()
+		case 10:
+			report(cmdQueue(nil))
+			pause()
+		case 11:
+			report(printAllAccounts())
+			pause()
 		default:
 			return nil
 		}
@@ -104,7 +126,7 @@ func pickAccount(accs []youtube.Account) (youtube.Account, error) {
 	for i, a := range accs {
 		names[i] = fmt.Sprintf("%-10s %s", a.Name, a.Channel)
 	}
-	i := pick("Which channel?", names)
+	i := pick("Which YouTube channel?", names)
 	if i < 0 {
 		return youtube.Account{}, errBack
 	}
@@ -124,26 +146,60 @@ var cadences = []struct {
 	{"all at once, now", 0},
 }
 
-func tuiSchedule(ctx context.Context, yt *youtube.Client, dir string) error {
-	todo, src, err := pending(dir, yt.Account, "")
+func tuiSchedule(ctx context.Context, dir string) error {
+	// offer only platforms with a login
+	var options []string
+	var codes []string
+	if a, _ := youtube.Accounts(); len(a) > 0 {
+		options, codes = append(options, "YouTube"), append(codes, "yt")
+	}
+	if a, _ := instagram.Accounts(); len(a) > 0 {
+		options, codes = append(options, "Instagram"), append(codes, "ig")
+	}
+	if a, _ := linkedin.Accounts(); len(a) > 0 {
+		options, codes = append(options, "LinkedIn"), append(codes, "li")
+	}
+	var to []string
+	if len(options) == 1 {
+		to = codes
+	} else {
+		fmt.Println("Where should this folder go?")
+		for i, o := range options {
+			if yesNo("  " + o) {
+				to = append(to, codes[i])
+			}
+		}
+	}
+	if len(to) == 0 {
+		return errBack
+	}
+	dests, err := resolveDests(strings.Join(to, ","), "", "", "")
 	if err != nil {
 		return err
 	}
-	if len(todo) == 0 {
-		fmt.Printf("Nothing left here for %s (already-posted files are tracked in postr-%s.json).\n", yt.Account, yt.Account)
+	slots, src, err := planFolder(dir, dests, "")
+	if err != nil {
+		return err
+	}
+	if len(slots) == 0 {
+		fmt.Println("Nothing left to post from here (what's done is tracked in the postr-*.json files).")
 		return nil
 	}
-	fmt.Printf("\n%d videos not yet on %s, metadata from %s.\n", len(todo), yt.Account, src)
+	fmt.Printf("\n%d videos still to post, text from %s.\n", len(slots), src)
 
 	if pick("Which ones?", []string{"All of them", "Let me choose"}) == 1 {
-		var chosen []folder.Item
-		for _, it := range todo {
-			if yesNo("  " + it.Title) {
-				chosen = append(chosen, it)
+		var keep []slot
+		for _, s := range slots {
+			t := s.Item.Title
+			if t == "" {
+				t = filepath.Base(s.Item.File)
+			}
+			if yesNo("  " + t) {
+				keep = append(keep, s)
 			}
 		}
-		todo = chosen
-		if len(todo) == 0 {
+		slots = keep
+		if len(slots) == 0 {
 			return errBack
 		}
 	}
@@ -165,32 +221,90 @@ func tuiSchedule(ctx context.Context, yt *youtube.Client, dir string) error {
 	} else {
 		gap = cadences[ci].every
 	}
-
 	first := time.Now()
 	if gap > 0 {
-		def := "tomorrow 18:00"
-		if first, err = folder.ParseWhen(ask("first one goes out", def), time.Now()); err != nil {
+		if first, err = folder.ParseWhen(ask("first one goes out", "tomorrow 18:00"), time.Now()); err != nil {
 			return err
 		}
 	}
-	privs := []string{"public", "unlisted", "private"}
-	pi := pick("Visibility when it goes out?", privs)
-	if pi < 0 {
-		return errBack
+	privacy := "public"
+	if strings.Contains(strings.Join(to, ","), "yt") {
+		privs := []string{"public", "unlisted", "private"}
+		pi := pick("YouTube visibility when it goes out?", privs)
+		if pi < 0 {
+			return errBack
+		}
+		privacy = privs[pi]
 	}
-
-	plans := makePlans(todo, first, gap)
-	for i := range plans {
-		plans[i].Item.Privacy = privs[pi]
+	for i := range slots {
+		slots[i].At = first.Add(time.Duration(i) * gap)
+		slots[i].Item.Privacy = privacy
 	}
 	fmt.Println()
-	printPlan(plans)
-	last := plans[len(plans)-1].At
-	fmt.Printf("\n%d uploads to %s, last one %s.\n", len(plans), yt.Account, last.Format("Mon Jan 02 15:04"))
-	if !yesNo("Start uploading?") {
+	printSlots(slots)
+	fmt.Println()
+	if strings.Contains(strings.Join(to, ","), "yt") {
+		fmt.Println("YouTube uploads now and goes public at each slot by itself.")
+	}
+	if strings.Contains(strings.Join(to, ","), "ig") || strings.Contains(strings.Join(to, ","), "li") {
+		fmt.Println("Instagram and LinkedIn wait in the queue; the scheduler posts them at each slot while this Mac is on.")
+	}
+	if !yesNo("Go ahead?") {
 		return errBack
 	}
-	return runPlans(ctx, yt, dir, plans)
+	return runSlots(ctx, dir, slots)
+}
+
+// tuiPostIG walks through one Instagram post.
+func tuiPostIG(ctx context.Context) error {
+	name, err := chooseIG("")
+	if err != nil {
+		return err
+	}
+	files := strings.Fields(ask("file (several, space separated, for a carousel)", ""))
+	if len(files) == 0 {
+		return errBack
+	}
+	fmt.Println("caption: one line here, \\n for new lines (or use postr ig post --caption-file)")
+	caption := unescape(ask("caption", ""))
+	g := &post.InstagramOpts{Account: name, Caption: caption, Collaborators: usernames(ask("collaborators (usernames, comma separated)", ""))}
+	if len(files) > 1 {
+		g.Carousel = files
+	} else {
+		g.Media = files[0]
+	}
+	s := &post.Spec{Targets: []string{"instagram"}, Instagram: g}
+	if s.At, err = parseAt(ask("when", "now")); err != nil {
+		return err
+	}
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if !yesNo(fmt.Sprintf("Post to Instagram %s?", name)) {
+		return errBack
+	}
+	return submit(ctx, s)
+}
+
+func tuiPostLI(ctx context.Context) error {
+	name, err := chooseLI("")
+	if err != nil {
+		return err
+	}
+	fmt.Println("text: one line here, \\n for new lines (or use postr li post --text-file)")
+	text := unescape(ask("text", ""))
+	l := &post.LinkedInOpts{Account: name, Text: text, Visibility: "PUBLIC", Media: ask("image or video (optional)", "")}
+	s := &post.Spec{Targets: []string{"linkedin"}, LinkedIn: l}
+	if s.At, err = parseAt(ask("when", "now")); err != nil {
+		return err
+	}
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if !yesNo(fmt.Sprintf("Post to LinkedIn as %s?", name)) {
+		return errBack
+	}
+	return submit(ctx, s)
 }
 
 func tuiUpload(ctx context.Context, yt *youtube.Client) error {

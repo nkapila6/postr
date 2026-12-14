@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nkapila6/postr/internal/secret"
 )
 
 // Provider describes one OAuth server. Everything platform specific lives here
@@ -50,6 +52,10 @@ type Token struct {
 	RefreshExpiry time.Time `json:"refresh_expiry,omitzero"`
 	// Subject is the platform's id for the logged-in account, e.g. a LinkedIn person URN.
 	Subject string `json:"subject,omitempty"`
+	// Label is a human name for the account, e.g. "Luxtron" or "@postgradprocess".
+	Label string `json:"label,omitempty"`
+	// Keychain means the secrets live in the macOS Keychain and this file is just the index.
+	Keychain bool `json:"keychain,omitempty"`
 }
 
 // ErrReauth means the token is dead and only a fresh browser login will fix it.
@@ -268,8 +274,32 @@ func randString(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// Save writes the token atomically with owner-only permissions.
+// Save stores the token. On macOS the secrets go to the Keychain and the file keeps
+// only what listing accounts needs (names, expiry), so ls-ing the state dir leaks nothing.
 func Save(path string, t *Token) error {
+	disk := *t
+	if secret.Available() {
+		full := *t
+		full.Keychain = false
+		b, err := json.Marshal(full)
+		if err != nil {
+			return err
+		}
+		if err := secret.Put(keyName(path), b); err != nil {
+			return err
+		}
+		disk.Keychain = true
+		disk.AccessToken, disk.RefreshToken, disk.ClientSecret = "", "", ""
+	}
+	return writeFile(path, &disk)
+}
+
+func keyName(path string) string {
+	return strings.TrimSuffix(filepath.Base(path), ".json")
+}
+
+// writeFile writes atomically with owner-only permissions.
+func writeFile(path string, t *Token) error {
 	data, err := json.MarshalIndent(t, "", "  ")
 	if err != nil {
 		return err
@@ -296,6 +326,30 @@ func Save(path string, t *Token) error {
 
 // Load reads a saved token.
 func Load(path string) (*Token, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var t Token
+	if err := json.Unmarshal(data, &t); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if t.Keychain {
+		b, err := secret.Get(keyName(path))
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrReauth, err)
+		}
+		var full Token
+		if err := json.Unmarshal(b, &full); err != nil {
+			return nil, fmt.Errorf("keychain %s: %w", keyName(path), err)
+		}
+		return &full, nil
+	}
+	return &t, nil
+}
+
+// LoadInfo reads only the on-disk index: names and expiry, no secrets, no keychain access.
+func LoadInfo(path string) (*Token, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err

@@ -17,7 +17,8 @@ import (
 	"github.com/nkapila6/postr/internal/post"
 )
 
-// Publisher picks the right login per post: "me" uses the personal app,
+// Publisher picks the right login per post. With "account" set, that saved login
+// decides everything, author included. Otherwise "me" uses the personal app and
 // "org:<id>" prefers the Community Management app and falls back to personal.
 type Publisher struct {
 	Open func(profile string) (*Client, error)
@@ -33,7 +34,7 @@ func (p *Publisher) Publish(ctx context.Context, s *post.Spec, vars map[string]s
 		text = Escape(text)
 	}
 
-	c, author, err := p.client(l.As)
+	c, author, err := p.client(l.Account, l.As)
 	if err != nil {
 		return post.Result{}, err
 	}
@@ -73,7 +74,21 @@ func (p *Publisher) Publish(ctx context.Context, s *post.Spec, vars map[string]s
 	return post.Result{ID: id, URL: "https://www.linkedin.com/feed/update/" + id + "/"}, nil
 }
 
-func (p *Publisher) client(as string) (*Client, string, error) {
+func (p *Publisher) client(account, as string) (*Client, string, error) {
+	if account != "" || as == "" {
+		name, err := Resolve(account)
+		if err != nil {
+			return nil, "", err
+		}
+		c, err := p.Open(ProfileName(name))
+		if err != nil {
+			return nil, "", fmt.Errorf("linkedin account %q: %w", name, err)
+		}
+		if c.src.Subject() == "" {
+			return nil, "", fmt.Errorf("%w: account %q has no author stored, log it in again", oauth.ErrReauth, name)
+		}
+		return c, c.src.Subject(), nil
+	}
 	if as == "me" {
 		c, err := p.Open("linkedin")
 		if err != nil {
@@ -158,7 +173,15 @@ func (c *Client) uploadImage(ctx context.Context, owner, path string) (string, e
 	if _, err := c.put(ctx, c.api, init.Value.UploadURL, f, -1); err != nil {
 		return "", err
 	}
-	return init.Value.Image, c.waitReady(ctx, "/images/"+urn(init.Value.Image))
+	err = c.waitReady(ctx, "/images/"+urn(init.Value.Image))
+	var ae *APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusForbidden {
+		// personal (w_member_social only) tokens can't read /images on the versioned API,
+		// so we can't ask; images process in seconds, give it a moment instead
+		log.Printf("linkedin: can't check image status with this login, waiting 8s")
+		return init.Value.Image, sleep(ctx, 8*time.Second)
+	}
+	return init.Value.Image, err
 }
 
 func (c *Client) uploadVideo(ctx context.Context, owner, path string) (string, error) {

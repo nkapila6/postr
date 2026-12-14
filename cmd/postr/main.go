@@ -18,6 +18,7 @@ import (
 
 	"github.com/nkapila6/postr/internal/config"
 	"github.com/nkapila6/postr/internal/engine"
+	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/linkedin"
 	"github.com/nkapila6/postr/internal/oauth"
 	"github.com/nkapila6/postr/internal/post"
@@ -25,43 +26,55 @@ import (
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
-const usage = `postr - schedule and manage YouTube uploads from the terminal
+const usage = `postr - schedule posts to YouTube, Instagram and LinkedIn from the terminal
 
-  postr                                   interactive menu (same as postr tui)
-  postr auth youtube [--account NAME]     log in a channel (browser); repeat per channel
-  postr yt accounts                       signed-in channels
+  postr                                     interactive menu (same as postr tui)
+  postr accounts                            everything you're logged in to
 
-  postr yt schedule [DIR]                 upload a folder on a cadence (upload.md or postr.json)
-        [--start "tomorrow 18:00"] [--every 24h] [--only a,b] [--dry-run] [--yes]
+  postr auth youtube --account NAME         log in a channel (browser); repeat per channel
+  postr auth instagram --account NAME       paste a token from Meta's app dashboard
+  postr auth linkedin --account NAME        your profile (browser)
+  postr auth linkedin --org --account NAME  a company page (needs Community Management)
+
+  postr schedule [DIR] --to yt,ig,li        post a folder on a cadence (upload.md or postr.json)
+        [--start "tomorrow 18:00"] [--every 24h] [--only a,b] [--yt NAME] [--ig NAME] [--li NAME]
+        [--dry-run] [--yes]
+
+  postr yt schedule [DIR] [...]             same as schedule --to yt
   postr yt upload FILE --title T [--desc D] [--tags a,b] [--at WHEN] [--privacy P]
         [--thumbnail IMG] [--captions SRT] [--playlist ID] [--category 22]
-
   postr yt list [-n 20] [--scheduled] [--shorts] [--privacy P]
-  postr yt show ID
+  postr yt show|stats|delete ID
   postr yt edit ID [--title T] [--desc D] [--tags a,b] [--privacy P]
-  postr yt publish ID [--at WHEN]         make public now, or (re)schedule
-  postr yt delete ID                      asks you to type the title
-  postr yt stats [ID]
+  postr yt publish ID [--at WHEN]           make public now, or (re)schedule
   postr yt thumbnail ID IMAGE
-  postr yt captions ID FILE [--lang en] [--name N]
-  postr yt comments ID [-n 20]
-  postr yt reply COMMENT_ID TEXT
-  postr yt playlists
-  postr yt playlist-create TITLE [--privacy private]
-  postr yt playlist-add PLAYLIST_ID VIDEO_ID
+  postr yt captions ID FILE [--lang en]
+  postr yt comments ID [-n 20] | reply COMMENT_ID TEXT
+  postr yt playlists | playlist-create TITLE | playlist-add PLAYLIST_ID VIDEO_ID
 
-  postr post FILE [--now] [--dry-run]     publish a JSON post spec, or queue it
-  postr queue [ls] | show|rm|retry ID
-  postr run [--once] [--every 30s]        run the scheduler for queued posts
-  postr daemon install|uninstall|status   run the scheduler at login (macOS)
+  postr ig post FILE [FILE...] [--caption C | --caption-file F] [--at WHEN]
+        [--collab a,b] [--reels-only] [--cover IMG] [--thumb-ms N] [--alt TEXT]
+  postr ig list [-n 20] | quota | whoami
 
-Every yt command takes -a NAME to pick the channel when you have more than one.
+  postr li post [FILE] [--text T | --text-file F] [--at WHEN] [--media-title T]
+  postr li delete POST_URN | orgs
+
+  postr queue [ls] | show|rm|retry ID       Instagram/LinkedIn posts waiting for their time
+  postr run [--once] [--every 30s]          the scheduler, in the foreground
+  postr daemon install|uninstall|status     the scheduler at login (macOS)
+  postr post FILE [--now] [--dry-run]       publish a JSON post spec (several platforms at once)
+
+Every yt, ig and li command takes -a NAME to pick the account when you have more than one.
 
 env:
-  POSTR_YOUTUBE_CLIENT_ID, POSTR_YOUTUBE_CLIENT_SECRET  or a client_secret.json (see README)
-  POSTR_YT_ACCOUNT    default channel
-  POSTR_NO_BROWSER    print the login link instead of opening a browser
-  POSTR_HOME          state dir override
+  POSTR_YOUTUBE_CLIENT_ID/SECRET        or ~/.config/postr/client_secret.json
+  POSTR_LINKEDIN_CLIENT_ID/SECRET       personal LinkedIn app (only for auth)
+  POSTR_LINKEDIN_ORG_CLIENT_ID/SECRET   Community Management app (only for auth --org)
+  POSTR_INSTAGRAM_APP_SECRET            optional, upgrades a short-lived Instagram token
+  POSTR_YT_ACCOUNT, POSTR_IG_ACCOUNT, POSTR_LI_ACCOUNT   default accounts
+  POSTR_NO_BROWSER    print login links instead of opening a browser
+  POSTR_TOKEN_STORE   "file" to keep tokens in files instead of the macOS Keychain
+  POSTR_HOME          state dir (default ~/.config/postr)
 `
 
 // set at release time with -ldflags "-X main.version=v0.1.0"
@@ -109,6 +122,12 @@ func dispatch(ctx context.Context, args []string) error {
 		return cmdDaemon(rest)
 	case "yt":
 		return cmdYT(ctx, rest)
+	case "ig":
+		return cmdIG(ctx, rest)
+	case "schedule":
+		return cmdScheduleAll(ctx, rest)
+	case "accounts":
+		return printAllAccounts()
 	case "li":
 		return cmdLI(ctx, rest)
 	case "help", "-h", "--help":
@@ -148,70 +167,22 @@ func cmdAuth(ctx context.Context, args []string) error {
 	account := fs.String("account", "", "YouTube: a short name for this channel, e.g. personal or work")
 	fs.StringVar(account, "a", "", "same as --account")
 	secretFile := fs.String("secret", "", "YouTube: path to a downloaded client_secret.json")
+	page := fs.String("page", "", "LinkedIn --org: company page id, if you admin several")
+	igToken := fs.String("token", "", "Instagram: access token from the Meta app dashboard (or - to read stdin)")
 	pos := parse(fs, args)
-	if err := need(pos, 1, "postr auth youtube [--account NAME]"); err != nil {
+	if err := need(pos, 1, "postr auth youtube|instagram|linkedin [--account NAME]"); err != nil {
 		return err
 	}
-	if pos[0] == "youtube" {
-		return authYouTube(ctx, *account, *secretFile)
-	}
-
-	var p oauth.Provider
-	var id, secret string
 	switch pos[0] {
+	case "youtube":
+		return authYouTube(ctx, *account, *secretFile)
 	case "linkedin":
-		p = linkedin.Provider(*org)
-		if *org {
-			id = config.Env("", "POSTR_LINKEDIN_ORG_CLIENT_ID", "POSTR_LINKEDIN_CLIENT_ID")
-			secret = config.Env("", "POSTR_LINKEDIN_ORG_CLIENT_SECRET", "POSTR_LINKEDIN_CLIENT_SECRET")
-		} else {
-			id = os.Getenv("POSTR_LINKEDIN_CLIENT_ID")
-			secret = os.Getenv("POSTR_LINKEDIN_CLIENT_SECRET")
-		}
-	default:
-		return fmt.Errorf("unknown platform %q", pos[0])
-	}
-	if id == "" || secret == "" {
-		return fmt.Errorf("set the %s client id and secret env vars first (see postr help)", pos[0])
+		return authLinkedIn(ctx, *account, *org, *page)
+	case "instagram":
+		return authInstagram(ctx, *account, *igToken)
 	}
 
-	tok, err := oauth.Login(ctx, p, id, secret)
-	if err != nil {
-		return err
-	}
-	path, err := config.Path(p.Name + ".json")
-	if err != nil {
-		return err
-	}
-	if err := oauth.Save(path, tok); err != nil {
-		return err
-	}
-
-	// posting as yourself needs your person URN, which only the OpenID endpoint gives us
-	if p.Name == "linkedin" {
-		src, err := oauth.NewSource(path)
-		if err != nil {
-			return err
-		}
-		me, err := linkedin.Me(ctx, src)
-		if err != nil {
-			return fmt.Errorf("logged in, but couldn't fetch your member id: %w", err)
-		}
-		tok.Subject = me
-		if err := oauth.Save(path, tok); err != nil {
-			return err
-		}
-		fmt.Println("logged in as", me)
-	}
-
-	fmt.Printf("saved %s login to %s\n", p.Name, path)
-	fmt.Printf("access token expires %s\n", tok.Expiry.Format(time.DateTime))
-	if tok.RefreshToken == "" {
-		fmt.Println("no refresh token: you'll need to run this again when it expires")
-	} else if !tok.RefreshExpiry.IsZero() {
-		fmt.Printf("refresh token expires %s\n", tok.RefreshExpiry.Format(time.DateTime))
-	}
-	return nil
+	return fmt.Errorf("unknown platform %q (youtube, instagram or linkedin)", pos[0])
 }
 
 func source(name string) (*oauth.Source, error) {
@@ -274,6 +245,8 @@ func newEngine(notify bool) *engine.Engine {
 			switch target {
 			case "youtube":
 				return &youtube.Publisher{}, nil
+			case "instagram":
+				return &instagram.Publisher{}, nil
 			case "linkedin":
 				return &linkedin.Publisher{Open: liClient}, nil
 			}
@@ -366,6 +339,29 @@ func dryRun(s *post.Spec) error {
 		}
 		fmt.Printf("  description:\n%s\n", indent(y.Description))
 	}
+	if g := s.Instagram; s.Has("instagram") {
+		cap, err := post.Expand(g.Caption, vars)
+		if err != nil {
+			return err
+		}
+		kind := "photo"
+		switch {
+		case len(g.Carousel) > 0:
+			kind = fmt.Sprintf("carousel of %d", len(g.Carousel))
+		case post.MediaKind(g.Media) == "video":
+			kind = "reel"
+		}
+		fmt.Printf("\n[instagram] %s to %s\n", kind, or(g.Account, "(default account)"))
+		for _, m := range append([]string{g.Media}, g.Carousel...) {
+			if m != "" {
+				fmt.Println("  media:", m)
+			}
+		}
+		if len(g.Collaborators) > 0 {
+			fmt.Println("  collaborators:", strings.Join(g.Collaborators, ", "))
+		}
+		fmt.Printf("  caption:\n%s\n", indent(cap))
+	}
 	if l := s.LinkedIn; s.Has("linkedin") {
 		text, err := post.Expand(l.Text, vars)
 		if err != nil {
@@ -374,7 +370,7 @@ func dryRun(s *post.Spec) error {
 		if !l.Raw {
 			text = linkedin.Escape(text)
 		}
-		fmt.Printf("\n[linkedin] as %s, %s\n", l.As, l.Visibility)
+		fmt.Printf("\n[linkedin] as %s, %s\n", or(l.Account, l.As), l.Visibility)
 		if l.Media != "" {
 			fmt.Printf("  %s: %s\n", post.MediaKind(l.Media), l.Media)
 		}
@@ -498,6 +494,17 @@ func cmdRun(ctx context.Context, args []string) error {
 	}
 	log.Printf("postr scheduler started, checking every %s", *every)
 	defer log.Printf("postr scheduler stopped")
+	go func() {
+		// renew Instagram tokens and flag LinkedIn logins about to lapse, once a day
+		for {
+			keepAlive(ctx, desktopNotify)
+			select {
+			case <-time.After(24 * time.Hour):
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 	return eng.Run(ctx, store, *every)
 }
 

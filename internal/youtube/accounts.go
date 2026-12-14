@@ -60,7 +60,7 @@ func Accounts() ([]Account, error) {
 		}
 		seen[name] = true
 		a := Account{Name: name}
-		if t, err := oauth.Load(path); err == nil {
+		if t, err := oauth.LoadInfo(path); err == nil {
 			a.Channel = t.Subject
 		}
 		out = append(out, a)

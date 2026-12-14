@@ -81,6 +81,10 @@ func readError(resp *http.Response) error {
 	if json.Unmarshal(body, &env) == nil && env.Message != "" {
 		e.Message, e.Code = env.Message, env.Code
 	}
+	if e.Status == http.StatusUnauthorized {
+		// expired or revoked: retrying won't help, a fresh login will
+		return fmt.Errorf("%w: %v", oauth.ErrReauth, e)
+	}
 	return e
 }
 
@@ -128,26 +132,32 @@ func urn(u string) string { return url.QueryEscape(u) }
 
 // Me fetches the logged-in member's person URN via OpenID userinfo.
 func Me(ctx context.Context, src *oauth.Source) (string, error) {
+	urn, _, err := MeWithName(ctx, src)
+	return urn, err
+}
+
+// MeWithName also returns the member's display name.
+func MeWithName(ctx context.Context, src *oauth.Source) (string, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.linkedin.com/v2/userinfo", nil)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	resp, err := src.Client(30 * time.Second).Do(req)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", readError(resp)
+		return "", "", readError(resp)
 	}
 	var v struct {
 		Sub  string `json:"sub"`
 		Name string `json:"name"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return "urn:li:person:" + v.Sub, nil
+	return "urn:li:person:" + v.Sub, v.Name, nil
 }
 
 type OrgRole struct {

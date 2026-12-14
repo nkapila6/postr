@@ -14,16 +14,31 @@ import (
 	"time"
 )
 
-// Order is the publish order. YouTube goes first so LinkedIn text can link to the video.
-var Order = []string{"youtube", "linkedin"}
+// Order is the publish order. YouTube goes first so the others can link to the video.
+var Order = []string{"youtube", "instagram", "linkedin"}
 
 type Spec struct {
-	Targets  []string      `json:"targets"`
-	At       *time.Time    `json:"at,omitempty"`
-	Text     string        `json:"text"`
-	Media    string        `json:"media,omitempty"`
-	YouTube  *YouTubeOpts  `json:"youtube,omitempty"`
-	LinkedIn *LinkedInOpts `json:"linkedin,omitempty"`
+	Targets   []string       `json:"targets"`
+	At        *time.Time     `json:"at,omitempty"`
+	Text      string         `json:"text"`
+	Media     string         `json:"media,omitempty"`
+	YouTube   *YouTubeOpts   `json:"youtube,omitempty"`
+	Instagram *InstagramOpts `json:"instagram,omitempty"`
+	LinkedIn  *LinkedInOpts  `json:"linkedin,omitempty"`
+}
+
+type InstagramOpts struct {
+	Media    string   `json:"media,omitempty"`    // a video posts as a Reel, an image as a photo
+	Carousel []string `json:"carousel,omitempty"` // 2 to 20 images/videos instead of media
+	Caption  string   `json:"caption,omitempty"`  // defaults to Text
+	Account  string   `json:"account,omitempty"`
+	// Collaborators are up to 3 usernames invited as co-authors.
+	Collaborators []string `json:"collaborators,omitempty"`
+	// HideFromFeed keeps a Reel in the Reels tab only.
+	HideFromFeed bool   `json:"hide_from_feed,omitempty"`
+	ThumbOffset  int    `json:"thumb_offset_ms,omitempty"` // Reel cover frame, in ms
+	Cover        string `json:"cover,omitempty"`           // Reel cover image, overrides thumb_offset
+	AltText      string `json:"alt_text,omitempty"`        // images only
 }
 
 type YouTubeOpts struct {
@@ -52,6 +67,8 @@ type LinkedInOpts struct {
 	MediaTitle string `json:"media_title,omitempty"`
 	// Raw skips escaping LinkedIn's reserved characters, for hand-written mentions.
 	Raw bool `json:"raw,omitempty"`
+	// Account picks a saved login (postr auth linkedin --account NAME); it sets the author too.
+	Account string `json:"account,omitempty"`
 }
 
 // Result is what a platform hands back after publishing.
@@ -93,6 +110,13 @@ func Load(path string) (*Spec, error) {
 	if s.LinkedIn != nil {
 		abs(&s.LinkedIn.Media)
 	}
+	if s.Instagram != nil {
+		abs(&s.Instagram.Media)
+		abs(&s.Instagram.Cover)
+		for i := range s.Instagram.Carousel {
+			abs(&s.Instagram.Carousel[i])
+		}
+	}
 	s.defaults()
 	return &s, s.Validate()
 }
@@ -103,6 +127,15 @@ func (s *Spec) defaults() {
 	}
 	if s.LinkedIn == nil && s.Has("linkedin") {
 		s.LinkedIn = &LinkedInOpts{}
+	}
+	if s.Instagram == nil && s.Has("instagram") {
+		s.Instagram = &InstagramOpts{}
+	}
+	if g := s.Instagram; g != nil {
+		if len(g.Carousel) == 0 {
+			g.Media = or(g.Media, s.Media)
+		}
+		g.Caption = or(g.Caption, s.Text)
 	}
 	if y := s.YouTube; y != nil {
 		y.Media = or(y.Media, s.Media)
@@ -116,7 +149,9 @@ func (s *Spec) defaults() {
 			l.Media = ""
 		}
 		l.Text = or(l.Text, s.Text)
-		l.As = or(l.As, "me")
+		if l.Account == "" {
+			l.As = or(l.As, "me")
+		}
 		l.Visibility = or(l.Visibility, "PUBLIC")
 	}
 }
@@ -153,6 +188,37 @@ func (s *Spec) Validate() error {
 			errs = append(errs, errors.New("youtube can't reference linkedin, it publishes first"))
 		}
 	}
+	if g := s.Instagram; s.Has("instagram") {
+		switch {
+		case len(g.Carousel) > 0 && g.Media != "":
+			errs = append(errs, errors.New("instagram: use media or carousel, not both"))
+		case len(g.Carousel) == 1 || len(g.Carousel) > 20:
+			errs = append(errs, errors.New("instagram: a carousel needs 2 to 20 items"))
+		case len(g.Carousel) == 0 && g.Media == "":
+			errs = append(errs, errors.New("instagram needs media (Instagram has no text-only posts)"))
+		}
+		for _, m := range append([]string{g.Media, g.Cover}, g.Carousel...) {
+			if m == "" {
+				continue
+			}
+			if MediaKind(m) == "" {
+				errs = append(errs, fmt.Errorf("instagram media %s: want .mp4, .mov, .jpg or .png", m))
+			}
+			errs = append(errs, fileExists(m))
+		}
+		if n := len([]rune(g.Caption)); n > 2200 {
+			errs = append(errs, fmt.Errorf("instagram caption is %d chars, max 2200", n))
+		}
+		if n := strings.Count(g.Caption, "#"); n > 30 {
+			errs = append(errs, fmt.Errorf("instagram caption has %d hashtags, max 30", n))
+		}
+		if len(g.Collaborators) > 3 {
+			errs = append(errs, errors.New("instagram allows at most 3 collaborators"))
+		}
+		if strings.Contains(g.Caption, "{{linkedin.") {
+			errs = append(errs, errors.New("instagram can't reference linkedin, it publishes first"))
+		}
+	}
 	if l := s.LinkedIn; s.Has("linkedin") {
 		if l.Text == "" && l.Media == "" {
 			errs = append(errs, errors.New("linkedin needs text or media"))
@@ -160,11 +226,11 @@ func (s *Spec) Validate() error {
 		if len(l.Text) > 3000 {
 			errs = append(errs, errors.New("linkedin text is over 3000 chars"))
 		}
-		if l.As != "me" && !strings.HasPrefix(l.As, "org:") {
+		if l.Account == "" && l.As != "me" && !strings.HasPrefix(l.As, "org:") {
 			errs = append(errs, fmt.Errorf(`linkedin.as must be "me" or "org:<id>", got %q`, l.As))
 		}
 		if l.Media != "" {
-			if MediaKind(l.Media) == "" {
+			if MediaKind(l.Media) == "" || strings.EqualFold(filepath.Ext(l.Media), ".mov") {
 				errs = append(errs, fmt.Errorf("linkedin media %s: want .mp4, .jpg, .png or .gif", l.Media))
 			}
 			errs = append(errs, fileExists(l.Media))
@@ -179,7 +245,7 @@ func (s *Spec) Validate() error {
 // MediaKind classifies a file by extension: "video", "image" or "".
 func MediaKind(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".mp4":
+	case ".mp4", ".mov":
 		return "video"
 	case ".jpg", ".jpeg", ".png", ".gif":
 		return "image"
