@@ -1,0 +1,186 @@
+// Package engine publishes jobs across platforms and runs the scheduler loop.
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nkapila6/postr/internal/oauth"
+	"github.com/nkapila6/postr/internal/post"
+	"github.com/nkapila6/postr/internal/queue"
+)
+
+// Publisher is all the engine needs from a platform. Adding X or Bluesky later
+// means one new type with this method, nothing else changes.
+type Publisher interface {
+	Publish(ctx context.Context, s *post.Spec, vars map[string]string) (post.Result, error)
+}
+
+type Engine struct {
+	// Open is lazy so commands like "queue ls" never need a login.
+	Open   func(target string) (Publisher, error)
+	Notify func(title, msg string)
+
+	pubs map[string]Publisher
+}
+
+func (e *Engine) publisher(t string) (Publisher, error) {
+	if p, ok := e.pubs[t]; ok {
+		return p, nil
+	}
+	p, err := e.Open(t)
+	if err != nil {
+		return nil, err
+	}
+	if e.pubs == nil {
+		e.pubs = map[string]Publisher{}
+	}
+	e.pubs[t] = p
+	return p, nil
+}
+
+// Publish sends the job's remaining targets, in order, recording results on the job.
+// only, if non-nil, limits which targets are attempted this round.
+func (e *Engine) Publish(ctx context.Context, j *queue.Job, only []string) error {
+	var errs []error
+	for _, t := range j.Remaining() {
+		if only != nil && !slices.Contains(only, t) {
+			continue
+		}
+		// earlier results feed {{youtube.url}} style placeholders
+		vars := map[string]string{}
+		for name, r := range j.Results {
+			vars[name+".url"] = r.URL
+			vars[name+".id"] = r.ID
+		}
+		res, err := e.publishOne(ctx, t, &j.Spec, vars)
+		if err != nil {
+			j.Errors[t] = err.Error()
+			errs = append(errs, fmt.Errorf("%s: %w", t, err))
+			log.Printf("job %s: %s failed: %v", j.ID, t, err)
+			continue
+		}
+		delete(j.Errors, t)
+		j.Results[t] = res
+		log.Printf("job %s: %s published %s", j.ID, t, res.URL)
+		for _, w := range res.Warnings {
+			log.Printf("job %s: %s warning: %s", j.ID, t, w)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (e *Engine) publishOne(ctx context.Context, t string, s *post.Spec, vars map[string]string) (post.Result, error) {
+	p, err := e.publisher(t)
+	if err != nil {
+		return post.Result{}, err
+	}
+	return p.Publish(ctx, s, vars)
+}
+
+const maxAttempts = 5
+
+// Settle decides what happens to a job after a publish round.
+func (e *Engine) Settle(j *queue.Job, err error) {
+	switch {
+	case err == nil && len(j.Remaining()) == 0:
+		j.Status = queue.Done
+		e.notify("Posted", summary(j))
+	case Offline(err):
+		// no internet isn't the post's fault, so it doesn't use up an attempt
+		j.NextTry = time.Now().Add(time.Minute)
+	case errors.Is(err, oauth.ErrReauth):
+		j.Status = queue.Failed
+		e.notify("Login needed", fmt.Sprintf("job %s: %v. Run postr auth, then postr queue retry %s", j.ID, err, j.ID))
+	default:
+		j.Attempts++
+		if j.Attempts >= maxAttempts {
+			j.Status = queue.Failed
+			e.notify("Post failed", fmt.Sprintf("job %s: %v", j.ID, err))
+			return
+		}
+		// 2, 4, 8, 16 minutes
+		j.NextTry = time.Now().Add(time.Duration(1<<j.Attempts) * time.Minute)
+	}
+}
+
+func (e *Engine) notify(title, msg string) {
+	if e.Notify != nil {
+		e.Notify(title, msg)
+	}
+}
+
+func summary(j *queue.Job) string {
+	var parts []string
+	for _, t := range post.Order {
+		if r, ok := j.Results[t]; ok {
+			parts = append(parts, t+" "+r.URL)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// Offline reports whether every failure in err was a network-level error
+// (DNS, refused, reset, timeout) as opposed to the API rejecting us.
+func Offline(err error) bool {
+	if err == nil {
+		return false
+	}
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range multi.Unwrap() {
+			if !Offline(e) {
+				return false
+			}
+		}
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne)
+}
+
+// Tick publishes every due job once.
+func (e *Engine) Tick(ctx context.Context, store *queue.Store) error {
+	jobs, err := store.List()
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	for _, j := range jobs {
+		if !j.Due(now) || ctx.Err() != nil {
+			continue
+		}
+		log.Printf("job %s: publishing %v", j.ID, j.Remaining())
+		perr := e.Publish(ctx, j, nil)
+		if ctx.Err() != nil {
+			return ctx.Err() // shutting down mid-publish, leave the job pending
+		}
+		e.Settle(j, perr)
+		if err := store.Put(j); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Run ticks until ctx is cancelled. A ticker keeps firing across laptop sleep,
+// so overdue jobs go out on the first tick after wake.
+func (e *Engine) Run(ctx context.Context, store *queue.Store, every time.Duration) error {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		if err := e.Tick(ctx, store); err != nil && ctx.Err() == nil {
+			log.Printf("tick: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+	}
+}

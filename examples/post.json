@@ -1,0 +1,17 @@
+{
+  "targets": ["youtube", "linkedin"],
+  "at": "2026-10-20T09:00:00+08:00",
+  "text": "Shipped a small Go tool that cross-posts to YouTube and LinkedIn (stdlib only).",
+  "media": "./clip.mp4",
+  "youtube": {
+    "title": "Building a cross-poster in Go",
+    "tags": ["go", "golang", "automation"],
+    "privacy": "public",
+    "thumbnail": "./thumb.jpg"
+  },
+  "linkedin": {
+    "as": "me",
+    "text": "New video: building a social posting daemon in Go (no deps!) #golang\n\nWatch: {{youtube.url}}",
+    "media": "none"
+  }
+}
