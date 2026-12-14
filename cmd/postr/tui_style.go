@@ -30,7 +30,8 @@ type styles struct {
 }
 
 // themePalette is one theme: each colour as {light, dark}.
-type themePalette struct {	accent, muted, line, fg, bg, ok, warn, bad, yt, ig, li, onAccent [2]string
+type themePalette struct {
+	accent, muted, line, fg, bg, ok, warn, bad, yt, ig, li, onAccent [2]string
 }
 
 var themes = map[string]themePalette{
