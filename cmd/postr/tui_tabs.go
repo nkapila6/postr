@@ -182,6 +182,8 @@ func (m *app) rowsView(headers []string, rows [][]string, mw, height int, col fu
 		o.color = func(r, c int) color.Color { return col(r+start, c) }
 	}
 	out := m.table(headers, rows[start:end], mw, o)
+	m.anchor("rows", out)
+	m.rowStart, m.rowN = start, end-start
 	if len(rows) > fit {
 		out += "\n" + m.st.muted.Render(fmt.Sprintf(" %d-%d of %d", start+1, end, len(rows)))
 	}
@@ -244,7 +246,9 @@ func (m *app) viewYT(mw, mh int) string {
 	if it, ok := m.vlist.SelectedItem().(videoItem); ok {
 		pic = m.thumbFor(it.v.Thumbnail)
 	}
-	return head + "\n\n" + m.withPreview(m.vlist.View(), pic, mw)
+	lv := m.vlist.View()
+	m.anchor("ytlist", lv)
+	return head + "\n\n" + m.withPreview(lv, pic, mw)
 }
 
 func (m *app) updateYT(msg tea.Msg) (tea.Model, tea.Cmd) {

@@ -124,7 +124,19 @@ type app struct {
 	homeCal bool
 	calDay  time.Time
 	weekOff int
-	rv      review
+
+	// mouse: where the last frame put things (tui_mouse.go)
+	anchors    map[string]int
+	anchorText map[string]string
+	rowStart   int
+	rowN       int
+	keyHits    []keyHit
+	weekW      int
+	calStart   time.Time
+	calCW      int
+	calCH      int
+	calWeeks   int
+	rv         review
 
 	imgs    imgMode
 	thumbs  map[string]*thumb
@@ -344,10 +356,9 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.MouseClickMsg:
-		if m.scr == scrMain {
-			return m, m.click(msg.Mouse())
-		}
-		return m, nil
+		return m, m.click(msg.Mouse())
+	case tea.MouseWheelMsg:
+		return m, m.wheel(msg.Mouse())
 	}
 
 	switch m.scr {
@@ -418,29 +429,6 @@ func (m *app) switchAcc(delta int) tea.Cmd {
 		m.setVideos()
 	}
 	return m.loadTab(false)
-}
-
-func (m *app) click(ms tea.Mouse) tea.Cmd {
-	switch ms.Y {
-	case 1:
-		for t, x := range m.tabX {
-			if ms.X >= x[0] && ms.X < x[1] {
-				return m.setTab(t)
-			}
-		}
-	case 2:
-		p := tabPlatform(m.tab)
-		for i, x := range m.subX {
-			if p != "" && ms.X >= x[0] && ms.X < x[1] {
-				m.acc[p], m.sel[m.tab] = i, 0
-				if p == "youtube" {
-					m.setVideos()
-				}
-				return m.loadTab(false)
-			}
-		}
-	}
-	return nil
 }
 
 // updateMain handles keys on a tab. Number keys, tab and [ ] work everywhere,
@@ -567,6 +555,7 @@ func (m *app) viewDetail(mw, mh int) string {
 		}
 	}
 	left := m.st.box.Width(34).Render(strings.TrimRight(acts.String(), "\n"))
+	m.anchor("actions", left)
 	if pic := m.thumbFor(d.thumb); pic != "" {
 		left = lipgloss.JoinVertical(lipgloss.Left, left, " "+strings.ReplaceAll(pic, "\n", "\n "))
 	}
@@ -603,6 +592,8 @@ func (m *app) View() tea.View {
 	if m.w == 0 {
 		return tea.NewView("")
 	}
+	m.resetAnchors()
+	m.keyHits = nil
 	mw, mh := m.mainSize()
 	main := lipgloss.NewStyle().Width(mw + 1).Height(mh).MaxHeight(mh).PaddingLeft(1).Render(m.body(mw, mh))
 	footer := m.st.muted.Render(" " + m.help())
@@ -611,9 +602,11 @@ func (m *app) View() tea.View {
 	}
 	parts := []string{m.header(), m.tabBar(), m.subBar(), main}
 	if m.whichKeyHeight(m.w) > 0 {
-		parts = append(parts, m.whichKey(m.w))
+		parts = append(parts, m.whichKey(m.w, lipgloss.Height(lipgloss.JoinVertical(lipgloss.Left, parts...))))
 	}
-	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left, append(parts, footer)...))
+	screen := lipgloss.JoinVertical(lipgloss.Left, append(parts, footer)...)
+	m.placeAnchors(screen)
+	v := tea.NewView(screen)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "postr"

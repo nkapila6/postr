@@ -409,8 +409,11 @@ func (m *app) viewAccounts(mw int) string {
 			rows[i] = []string{"● " + platformName(a.platform), a.name, a.who, a.login}
 		}
 		m.sel[tabAccounts] = min(m.sel[tabAccounts], len(accs)-1)
-		b.WriteString(m.table([]string{"", "ACCOUNT", "POSTS AS", "LOGIN"}, rows, mw,
-			tableOpts{sel: m.sel[tabAccounts], color: m.acctColors(accs)}) + "\n")
+		t := m.table([]string{"", "ACCOUNT", "POSTS AS", "LOGIN"}, rows, mw,
+			tableOpts{sel: m.sel[tabAccounts], color: m.acctColors(accs)})
+		m.anchor("rows", t)
+		m.rowStart, m.rowN = 0, len(rows)
+		b.WriteString(t + "\n")
 		b.WriteString(m.st.muted.Render("YouTube logins renew themselves. Instagram renews while postr runs; LinkedIn needs a fresh login every 60 days.") + "\n")
 	}
 

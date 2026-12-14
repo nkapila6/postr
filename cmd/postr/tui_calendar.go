@@ -93,7 +93,10 @@ func (m *app) weekStrip(days map[string][]tlItem, mw int) string {
 			Render(hs.Render(d.Format("Mon 02")) + "\n" + strings.Join(body, "\n"))
 		boxes = append(boxes, box)
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, boxes...)
+	out := lipgloss.JoinHorizontal(lipgloss.Top, boxes...)
+	m.anchor("week", out)
+	m.weekW = w
+	return out
 }
 
 // monthGrid draws the month of m.calDay, Monday first, with the selected day
@@ -160,7 +163,10 @@ func (m *app) monthGrid(days map[string][]tlItem, mw, mh int) string {
 		}
 		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, cells...) + "\n")
 	}
-	return strings.TrimRight(b.String(), "\n")
+	out := strings.TrimRight(b.String(), "\n")
+	m.anchor("cal", out)
+	m.calStart, m.calCW, m.calCH, m.calWeeks = start, cw, ch, weeks
+	return out
 }
 
 func daysIn(first time.Time) int { return first.AddDate(0, 1, -1).Day() }

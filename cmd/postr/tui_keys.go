@@ -53,11 +53,12 @@ func (m *app) whichKeyHeight(w int) int {
 	if !m.showKeys || m.scr != scrMain {
 		return 0
 	}
-	return len(m.keyRows(m.tabKeys(), w)) + len(m.keyRows(m.navKeys(), w)) + 1
+	return len(m.keyRows(m.tabKeys(), w, nil, 0)) + len(m.keyRows(m.navKeys(), w, nil, 0)) + 1
 }
 
-// keyRows lays entries out in as many columns as fit.
-func (m *app) keyRows(ks []kb, w int) []string {
+// keyRows lays entries out in as many columns as fit. With hits, it also
+// records where each single-key entry sits, y0 being its first row on screen.
+func (m *app) keyRows(ks []kb, w int, hits *[]keyHit, y0 int) []string {
 	cell := 0
 	for _, k := range ks {
 		cell = max(cell, lipgloss.Width(k.key)+lipgloss.Width(k.desc)+5)
@@ -66,8 +67,13 @@ func (m *app) keyRows(ks []kb, w int) []string {
 	var rows []string
 	for i := 0; i < len(ks); i += cols {
 		var b strings.Builder
+		x := 1 // the panel's left margin
 		for _, k := range ks[i:min(i+cols, len(ks))] {
 			s := m.st.section.Render(k.key) + "  " + k.desc
+			if hits != nil && clickable(k.key) {
+				*hits = append(*hits, keyHit{y: y0 + len(rows), x0: x, x1: x + lipgloss.Width(s), key: k.key})
+			}
+			x += max(lipgloss.Width(s)+1, cell)
 			b.WriteString(s + strings.Repeat(" ", max(1, cell-lipgloss.Width(s))))
 		}
 		rows = append(rows, strings.TrimRight(b.String(), " "))
@@ -75,13 +81,15 @@ func (m *app) keyRows(ks []kb, w int) []string {
 	return rows
 }
 
-func (m *app) whichKey(w int) string {
+// whichKey draws the panel; y0 is the screen row of its top rule.
+func (m *app) whichKey(w, y0 int) string {
 	var b strings.Builder
 	b.WriteString(m.st.border.Render(strings.Repeat("─", max(0, w))) + "\n")
-	for _, r := range m.keyRows(m.tabKeys(), w) {
+	top := m.keyRows(m.tabKeys(), w, &m.keyHits, y0+1)
+	for _, r := range top {
 		b.WriteString(" " + r + "\n")
 	}
-	for _, r := range m.keyRows(m.navKeys(), w) {
+	for _, r := range m.keyRows(m.navKeys(), w, &m.keyHits, y0+1+len(top)) {
 		b.WriteString(" " + r + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
