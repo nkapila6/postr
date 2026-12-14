@@ -113,6 +113,8 @@ type app struct {
 	sel   [nTabs]int
 	acc   map[string]int // platform -> index of the chosen account
 	flash string
+	// showKeys is the which-key panel at the bottom; on by default, ? toggles it
+	showKeys bool
 
 	home homeData
 
@@ -201,7 +203,7 @@ func cmdTUI(ctx context.Context) error {
 		acc: map[string]int{}, ytC: map[string]*youtube.Client{}, ytVids: map[string][]youtube.Video{},
 		igMedia: map[string][]instagram.Media{}, igQuota: map[string][2]int{},
 		liRows: map[string][]liRow{}, liNote: map[string]string{},
-		errs: map[string]error{}, loading: map[string]bool{}}
+		errs: map[string]error{}, loading: map[string]bool{}, showKeys: true}
 	m.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(m.st.accent))
 	m.logView = viewport.New()
 	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out), tea.WithContext(ctx))
@@ -367,6 +369,7 @@ func (m *app) curAcct(p string) (acct, bool) {
 
 func (m *app) setTab(t int) tea.Cmd {
 	m.tab, m.flash = (t+nTabs)%nTabs, ""
+	m.resize() // the key panel height depends on the tab
 	switch m.tab {
 	case tabYT:
 		m.setVideos()
@@ -434,6 +437,10 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.switchAcc(1)
 	case "[":
 		return m, m.switchAcc(-1)
+	case "?":
+		m.showKeys = !m.showKeys
+		m.resize()
+		return m, nil
 	case "q":
 		return m, tea.Quit
 	case "r":
@@ -549,7 +556,7 @@ func (m *app) resize() {
 
 // mainSize is the content area under the tab and account rows.
 func (m *app) mainSize() (int, int) {
-	return max(20, m.w-2), max(5, m.h-5)
+	return max(20, m.w-2), max(5, m.h-5-m.whichKeyHeight(m.w))
 }
 
 func (m *app) View() tea.View {
@@ -562,7 +569,11 @@ func (m *app) View() tea.View {
 	if m.flash != "" {
 		footer = m.st.flash.Render(" "+m.flash) + "  " + footer
 	}
-	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left, m.header(), m.tabBar(), m.subBar(), main, footer))
+	parts := []string{m.header(), m.tabBar(), m.subBar(), main}
+	if m.whichKeyHeight(m.w) > 0 {
+		parts = append(parts, m.whichKey(m.w))
+	}
+	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left, append(parts, footer)...))
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "postr"
@@ -689,20 +700,14 @@ func (m *app) help() string {
 	case scrDetail:
 		return "up/down pick  enter run  esc back"
 	}
-	common := "1-6/tab switch  r refresh  q quit"
-	switch m.tab {
-	case tabYT:
-		return "enter open  / filter  v all/scheduled/shorts  u upload  s stats  p playlists  " + common
-	case tabIG:
-		return "enter open  n new post  " + common
-	case tabLI:
-		return "enter open  n new post  d delete  o pages you admin  " + common
-	case tabQueue:
-		return "enter open  x cancel  t retry  g post what's due now  f post a spec file  " + common
-	case tabAccounts:
-		return "a add  enter log in again  i/u scheduler on/off  g post due now  l scheduler log  " + common
+	if m.showKeys {
+		return "" // the panel above says it all
 	}
-	return "enter open  s schedule this folder  n new post  " + common
+	parts := []string{"? keys"}
+	for _, k := range m.tabKeys() {
+		parts = append(parts, k.key+" "+k.desc)
+	}
+	return strings.Join(parts, "  ") + "  q quit"
 }
 
 func shortPath(p string) string {

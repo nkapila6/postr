@@ -88,6 +88,8 @@ Run `postr` with no arguments. Tabs along the top, switch with `1`-`6`, `tab`, o
 - **Queue**: waiting, failed and sent Instagram/LinkedIn posts. Cancel, retry, post what's due now, or post a spec file.
 - **Accounts**: add accounts (`a`) or log in again (enter). Logging in hands the terminal to `postr auth` and comes back when it's done. The scheduler can be turned on and off here, and its log read.
 
+A panel at the bottom lists every key for the tab you're on. `?` hides it when you know them.
+
 ## Scheduling a folder
 
 ```sh
