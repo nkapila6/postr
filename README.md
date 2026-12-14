@@ -88,7 +88,9 @@ Run `postr` with no arguments. Tabs along the top, switch with `1`-`6`, `tab`, o
 - **Queue**: waiting, failed and sent Instagram/LinkedIn posts. Cancel, retry, post what's due now, or post a spec file.
 - **Accounts**: add accounts (`a`) or log in again (enter). Logging in hands the terminal to `postr auth` and comes back when it's done. The scheduler can be turned on and off here, and its log read.
 
-A panel at the bottom lists every key for the tab you're on. `?` hides it when you know them.
+A panel at the bottom lists every key for the tab you're on. `?` hides it when you know them. `S` schedules the folder you're in from any tab; run postr from the episode folder or its `reels/` folder, it finds the `upload.md` either way.
+
+YouTube and Instagram show the selected post's thumbnail beside the list and in its detail view. kitty and Ghostty get the real image; other terminals get a blockier version drawn with coloured half blocks. `POSTR_IMAGES=kitty|blocks|off` overrides the guess (tmux defaults to blocks). Pictures are cached in your user cache folder and cleared after two weeks.
 
 ## Scheduling a folder
 

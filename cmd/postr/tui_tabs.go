@@ -209,7 +209,7 @@ func (m *app) setVideos() {
 	}
 	mw, mh := m.mainSize()
 	idx := m.vlist.Index()
-	m.vlist = list.New(items, videoDelegate{&m.st}, mw, mh-2)
+	m.vlist = list.New(items, videoDelegate{&m.st}, mw-m.previewW(mw), mh-2)
 	m.vlist.SetShowTitle(false)
 	m.vlist.SetShowHelp(false)
 	m.vlist.SetStatusBarItemName("video", "videos")
@@ -240,7 +240,11 @@ func (m *app) viewYT(mw, mh int) string {
 	if s := m.loadState("youtube", acc); s != "" {
 		head += "   " + s
 	}
-	return head + "\n\n" + m.vlist.View()
+	pic := ""
+	if it, ok := m.vlist.SelectedItem().(videoItem); ok {
+		pic = m.thumbFor(it.v.Thumbnail)
+	}
+	return head + "\n\n" + m.withPreview(m.vlist.View(), pic, mw)
 }
 
 func (m *app) updateYT(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -295,7 +299,7 @@ func (m *app) openVideo(v youtube.Video) {
 	if len(v.Tags) > 0 {
 		body += "\n\ntags: " + strings.Join(v.Tags, ", ")
 	}
-	m.openDetail(itemDetail{title: v.Title, facts: facts, body: body, actions: videoActions, do: m.videoAction})
+	m.openDetail(itemDetail{thumb: v.Thumbnail, title: v.Title, facts: facts, body: body, actions: videoActions, do: m.videoAction})
 }
 
 // --- Instagram ---
@@ -323,13 +327,19 @@ func (m *app) viewIG(mw, mh int) string {
 		kind := strings.ToLower(or(x.Product, x.Type))
 		rows[i] = []string{when(t), kind, fmt.Sprint(x.Likes), fmt.Sprint(x.Comments), oneLine(x.Caption, 200)}
 	}
-	return head + "\n\n" + m.rowsView([]string{"WHEN", "TYPE", "LIKES", "COMMENTS", "CAPTION"}, rows, mw, mh-2,
+	tw := mw - m.previewW(mw)
+	table := m.rowsView([]string{"WHEN", "TYPE", "LIKES", "COMMENTS", "CAPTION"}, rows, tw, mh-2,
 		func(r, c int) color.Color {
 			if c == 1 {
 				return m.st.igC
 			}
 			return nil
 		})
+	pic := ""
+	if i := m.sel[tabIG]; i < len(media) {
+		pic = m.thumbFor(media[i].Preview())
+	}
+	return head + "\n\n" + m.withPreview(table, pic, mw)
 }
 
 func (m *app) keyIG(key string) tea.Cmd {
@@ -356,6 +366,7 @@ func (m *app) igDetail(a acct, x instagram.Media) {
 	t, _ := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp)
 	first, _, _ := strings.Cut(x.Caption, "\n")
 	m.openDetail(itemDetail{
+		thumb: x.Preview(),
 		title: oneLine(or(first, "Instagram post"), 80),
 		facts: []string{
 			m.st.dot("instagram") + " " + a.who + m.st.muted.Render("   "+strings.ToLower(or(x.Product, x.Type))+"   posted "+when(t)),

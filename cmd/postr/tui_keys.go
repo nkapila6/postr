@@ -35,7 +35,7 @@ func (m *app) navKeys() []kb {
 	if p := tabPlatform(m.tab); p != "" && len(m.platformAccounts(p)) > 1 {
 		k = append(k, kb{"[ ]", "switch account"})
 	}
-	return append(k, kb{"j/k", "down / up"}, kb{"r", "refresh"}, kb{"?", "hide keys"}, kb{"q", "quit"})
+	return append(k, kb{"S", "schedule this folder"}, kb{"j/k", "down / up"}, kb{"r", "refresh"}, kb{"?", "hide keys"}, kb{"q", "quit"})
 }
 
 // whichKeyHeight is how many rows the panel takes, so the body can shrink to fit.

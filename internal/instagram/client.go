@@ -405,13 +405,26 @@ type Media struct {
 	Timestamp string `json:"timestamp"`
 	Likes     int64  `json:"like_count"`
 	Comments  int64  `json:"comments_count"`
+	MediaURL  string `json:"media_url"`     // the image itself for photos
+	ThumbURL  string `json:"thumbnail_url"` // cover image for videos and reels
+}
+
+// Preview is the still to show for a post: the cover for video, the image otherwise.
+func (m Media) Preview() string {
+	if m.ThumbURL != "" {
+		return m.ThumbURL
+	}
+	if m.Type == "VIDEO" {
+		return ""
+	}
+	return m.MediaURL
 }
 
 func (c *Client) List(ctx context.Context, n int) ([]Media, error) {
 	var r struct {
 		Data []Media `json:"data"`
 	}
-	q := url.Values{"fields": {"id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count"},
+	q := url.Values{"fields": {"id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count,media_url,thumbnail_url"},
 		"limit": {fmt.Sprint(min(n, 100))}}
 	err := c.do(ctx, http.MethodGet, "/"+c.userID()+"/media", q, &r)
 	return r.Data, err

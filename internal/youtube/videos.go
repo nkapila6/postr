@@ -95,6 +95,7 @@ type Video struct {
 	Views       int64
 	Likes       int64
 	Comments    int64
+	Thumbnail   string // URL of a 320x180 (or the closest) still
 }
 
 // Scheduled reports whether YouTube will flip this video public later.
@@ -182,6 +183,9 @@ func (c *Client) Videos(ctx context.Context, ids []string) ([]Video, error) {
 				Description string   `json:"description"`
 				Tags        []string `json:"tags"`
 				PublishedAt string   `json:"publishedAt"`
+				Thumbnails  map[string]struct {
+					URL string `json:"url"`
+				} `json:"thumbnails"`
 			} `json:"snippet"`
 			Status struct {
 				PrivacyStatus string `json:"privacyStatus"`
@@ -208,6 +212,14 @@ func (c *Client) Videos(ctx context.Context, ids []string) ([]Video, error) {
 			Privacy: it.Status.PrivacyStatus, PublishAt: it.Status.PublishAt, Published: it.Snippet.PublishedAt,
 			Duration: it.ContentDetails.Duration, Seconds: isoSeconds(it.ContentDetails.Duration),
 			Views: atoi(it.Statistics.Views), Likes: atoi(it.Statistics.Likes), Comments: atoi(it.Statistics.Comments),
+		}
+		for _, size := range []string{"medium", "high", "default"} {
+			if t, ok := it.Snippet.Thumbnails[size]; ok && t.URL != "" {
+				v := byID[it.ID]
+				v.Thumbnail = t.URL
+				byID[it.ID] = v
+				break
+			}
 		}
 	}
 	// keep the caller's order (newest first for uploads)

@@ -48,6 +48,9 @@ func Load(dir string) (items []Item, source string, err error) {
 	case exists(filepath.Join(dir, "upload.md")):
 		items, err = loadMarkdown(filepath.Join(dir, "upload.md"))
 		source = "upload.md"
+	case clipSub[filepath.Base(dir)] && hasMeta(filepath.Dir(dir)):
+		// run from ep04/reels: the titles and captions live one folder up
+		return Load(filepath.Dir(dir))
 	default:
 		items, err = loadBare(dir)
 		source = "file names"
@@ -65,6 +68,13 @@ func Load(dir string) (items []Item, source string, err error) {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// clipSub are the folders locate looks in for a folder's videos.
+var clipSub = map[string]bool{"reels": true, "shorts": true, "videos": true, "out": true}
+
+func hasMeta(dir string) bool {
+	return exists(filepath.Join(dir, "postr.json")) || exists(filepath.Join(dir, "upload.md"))
+}
+
 func resolve(dir, p string) string {
 	if p == "" || filepath.IsAbs(p) {
 		return p
@@ -80,7 +90,7 @@ func locate(dir, file string) string {
 		}
 		return ""
 	}
-	for _, sub := range []string{"", "reels", "shorts", "videos", "out"} {
+	for _, sub := range []string{"", "reels", "shorts", "videos", "out"} { // keep in step with clipSub
 		if p := filepath.Join(dir, sub, file); exists(p) {
 			return p
 		}

@@ -96,6 +96,7 @@ type (
 
 // detail is an item opened full-size: facts, text and a list of actions.
 type itemDetail struct {
+	thumb   string // picture URL, shown under the actions
 	title   string
 	facts   []string
 	body    string
@@ -115,6 +116,10 @@ type app struct {
 	flash string
 	// showKeys is the which-key panel at the bottom; on by default, ? toggles it
 	showKeys bool
+
+	imgs    imgMode
+	thumbs  map[string]*thumb
+	nextImg uint32
 
 	home homeData
 
@@ -203,7 +208,8 @@ func cmdTUI(ctx context.Context) error {
 		acc: map[string]int{}, ytC: map[string]*youtube.Client{}, ytVids: map[string][]youtube.Video{},
 		igMedia: map[string][]instagram.Media{}, igQuota: map[string][2]int{},
 		liRows: map[string][]liRow{}, liNote: map[string]string{},
-		errs: map[string]error{}, loading: map[string]bool{}, showKeys: true}
+		errs: map[string]error{}, loading: map[string]bool{}, showKeys: true,
+		imgs: imageMode(), thumbs: map[string]*thumb{}}
 	m.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(m.st.accent))
 	m.logView = viewport.New()
 	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(out), tea.WithContext(ctx))
@@ -226,7 +232,16 @@ func (m *app) Init() tea.Cmd {
 	return tea.Batch(loadHome(m.dir), loadJobs, m.spin.Tick)
 }
 
+// Update runs the real update, then fetches any pictures the new screen needs.
 func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if t, ok := msg.(thumbMsg); ok {
+		return m, m.gotThumb(t)
+	}
+	model, cmd := m.update(msg)
+	return model, tea.Batch(cmd, m.wantThumbs())
+}
+
+func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
@@ -437,6 +452,8 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.switchAcc(1)
 	case "[":
 		return m, m.switchAcc(-1)
+	case "S":
+		return m, m.scheduleForm()
 	case "?":
 		m.showKeys = !m.showKeys
 		m.resize()
@@ -530,6 +547,9 @@ func (m *app) viewDetail(mw, mh int) string {
 		}
 	}
 	left := m.st.box.Width(34).Render(strings.TrimRight(acts.String(), "\n"))
+	if pic := m.thumbFor(d.thumb); pic != "" {
+		left = lipgloss.JoinVertical(lipgloss.Left, left, " "+strings.ReplaceAll(pic, "\n", "\n "))
+	}
 	body := d.body
 	if body == "" {
 		body = m.st.muted.Render("(no text)")
@@ -547,7 +567,7 @@ func (m *app) resize() {
 	m.logView.SetWidth(mw - 6)
 	m.logView.SetHeight(max(3, mh-6))
 	if m.vlist.Items() != nil {
-		m.vlist.SetSize(mw, mh-2)
+		m.vlist.SetSize(mw-m.previewW(mw), mh-2)
 	}
 	if m.form != nil {
 		m.form = m.form.WithWidth(min(mw-2, 90))
