@@ -10,10 +10,21 @@ I cut a podcast into a pile of short clips every week and got tired of uploading
 One Go binary. API clients are plain standard library, the app is Bubble Tea, Lip Gloss and Huh.
 
 ```sh
+brew install nkapila6/tap/postr
+# or
+curl -fsSL https://raw.githubusercontent.com/nkapila6/postr/main/install.sh | sh
+# or
 go install github.com/nkapila6/postr/cmd/postr@latest
+```
+
+Then:
+
+```sh
 postr daemon install   # once, so queued posts go out on time
 postr                  # the app
 ```
+
+The curl script grabs the right build for your Mac or Linux box from the latest release, checks its checksum and puts it in `~/.local/bin` (`POSTR_INSTALL_DIR` to change that, `POSTR_VERSION=v0.0.1` for a specific release).
 
 ## How posting works
 
