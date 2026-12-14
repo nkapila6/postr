@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -313,8 +314,7 @@ func (m *app) scheduleStep2(dests []dest) tea.Cmd {
 				keep[i].Item.Privacy = privacy
 			}
 			m.slots = keep
-			m.scr = scrPreview
-			return nil
+			return m.review(m.scheduleReview(keep))
 		},
 		huh.NewGroup(huh.NewMultiSelect[int]().Title("Which videos").Options(vopts...).Value(&picked).
 			Height(min(len(vopts)+2, max(6, mh-8))).
@@ -343,22 +343,6 @@ func (m *app) scheduleStep2(dests []dest) tea.Cmd {
 	)
 }
 
-func (m *app) updatePreview(msg tea.Msg) (tea.Model, tea.Cmd) {
-	k, ok := msg.(tea.KeyPressMsg)
-	if !ok {
-		return m, nil
-	}
-	switch k.String() {
-	case "esc", "q":
-		m.scr, m.slots = scrMain, nil
-	case "enter":
-		slots, dir := m.slots, m.dir
-		return m, m.run(fmt.Sprintf("Scheduling %d posts", len(slots)), scrMain,
-			func() error { return runSlots(m.ctx, dir, slots) }, nil)
-	}
-	return m, nil
-}
-
 func (m *app) viewPreview(mw int) string {
 	var rows [][]string
 	yt, other := false, false
@@ -383,8 +367,7 @@ func (m *app) viewPreview(mw int) string {
 		rows = append(rows, []string{when, strings.Join(to, " "), title})
 	}
 	var b strings.Builder
-	b.WriteString(m.st.h1.Render(fmt.Sprintf("Ready to schedule %d posts", len(m.slots))) + "   " +
-		m.st.accent.Render("enter") + " go ahead   " + m.st.accent.Render("esc") + " cancel\n")
+	b.WriteString(m.st.h1.Render(fmt.Sprintf("%d posts", len(m.slots))) + "\n")
 	if yt {
 		b.WriteString(m.st.muted.Render("YouTube uploads now and goes public at each time by itself.") + "\n")
 	}
@@ -395,12 +378,48 @@ func (m *app) viewPreview(mw int) string {
 		}
 	}
 	_, mh := m.mainSize()
-	if fit := mh - 10; len(rows) > fit && fit > 2 {
+	if fit := mh - 18; len(rows) > fit && fit > 2 { // leaves room for the dry-run results
 		more := len(rows) - fit + 1
 		rows = append(rows[:fit-1], []string{"", "", fmt.Sprintf("...and %d more, last one %s", more, rows[len(rows)-1][0])})
 	}
 	b.WriteString("\n" + m.table([]string{"WHEN", "TO", "TITLE"}, rows, mw))
 	return b.String()
+}
+
+func (m *app) scheduleReview(slots []slot) review {
+	dir := m.dir
+	return review{
+		title: "Schedule " + filepath.Base(dir),
+		view:  m.viewPreview,
+		back:  scrMain,
+		edit:  m.scheduleForm,
+		send: func() tea.Cmd {
+			return m.run(fmt.Sprintf("Scheduling %d posts", len(slots)), scrMain,
+				func() error { return runSlots(m.ctx, dir, slots) }, nil)
+		},
+		dry: func(ctx context.Context) []check {
+			var out []check
+			seen := map[dest]bool{}
+			missing := 0
+			for _, s := range slots {
+				if s.Item.Path == "" {
+					missing++
+				}
+				for _, d := range s.Dests {
+					if !seen[d] {
+						seen[d] = true
+						out = append(out, loginCheck(ctx, d.Platform, d.Account)...)
+					}
+				}
+			}
+			if missing > 0 {
+				out = append(out, bad("%d of %d video files not found next to the upload.md", missing, len(slots)))
+			} else {
+				out = append(out, ok("all %d video files found", len(slots)))
+			}
+			return out
+		},
+	}
 }
 
 // --- one-off posts ---
@@ -424,43 +443,81 @@ func (m *app) igForm(pre string) tea.Cmd {
 		names, labels = append(names, a.Name), append(labels, a.Name+"  "+a.Username)
 	}
 	acc, files, caption, collab, when := or(pre, names[0]), "", "", "", ""
-	return m.showForm("Post to Instagram", scrMain, func() tea.Cmd {
-		g := &post.InstagramOpts{Account: acc, Caption: strings.TrimSpace(caption), Collaborators: usernames(collab)}
-		paths := strings.Fields(files)
-		for i := range paths {
-			paths[i] = expandHome(paths[i])
-		}
-		if len(paths) > 1 {
-			g.Carousel = paths
-		} else {
-			g.Media = paths[0]
-		}
-		s := &post.Spec{Targets: []string{"instagram"}, Instagram: g}
-		var err error
-		if s.At, err = whenOrNow(when); err != nil {
-			return m.fail("Instagram post", err)
-		}
-		if err := s.Validate(); err != nil {
-			return m.fail("Instagram post", err)
-		}
-		return m.run("Posting to Instagram "+acc, scrMain, func() error { return submit(m.ctx, s) }, func() tea.Cmd {
-			return tea.Batch(loadJobs, m.loadAcc(m.findAcct("instagram", acc), true))
-		})
-	},
-		huh.NewGroup(
-			accountSelect[string]("Account", names, labels, &acc),
-			huh.NewInput().Title("File").Description("a video posts as a Reel; several files (space separated) make a carousel").
-				Value(&files).Validate(validFiles),
-			huh.NewText().Title("Caption").Lines(7).CharLimit(2200).Value(&caption),
-			huh.NewInput().Title("Collaborators").Description("up to 3 usernames, comma separated (optional)").Value(&collab).
-				Validate(func(s string) error {
-					if len(usernames(s)) > 3 {
-						return errors.New("3 at most")
+	var show func() tea.Cmd
+	show = func() tea.Cmd {
+		return m.showForm("Post to Instagram", scrMain, func() tea.Cmd {
+			g := &post.InstagramOpts{Account: acc, Caption: strings.TrimSpace(caption), Collaborators: usernames(collab)}
+			paths := strings.Fields(files)
+			for i := range paths {
+				paths[i] = expandHome(paths[i])
+			}
+			if len(paths) > 1 {
+				g.Carousel = paths
+			} else {
+				g.Media = paths[0]
+			}
+			s := &post.Spec{Targets: []string{"instagram"}, Instagram: g}
+			var err error
+			if s.At, err = whenOrNow(when); err != nil {
+				return m.fail("Instagram post", err)
+			}
+			if err := s.Validate(); err != nil {
+				return m.fail("Instagram post", err)
+			}
+			kind := "post"
+			if len(paths) > 1 {
+				kind = fmt.Sprintf("carousel of %d", len(paths))
+			} else if post.MediaKind(paths[0]) == "video" {
+				kind = "Reel"
+			}
+			facts := []string{m.fact("account", acc), m.fact("type", kind), m.fact("when", whenText(s.At)),
+				m.fact("files", strings.Join(baseNames(paths), ", "))}
+			if len(g.Collaborators) > 0 {
+				facts = append(facts, m.fact("collabs", "@"+strings.Join(g.Collaborators, ", @")))
+			}
+			return m.review(review{
+				title: "Post to Instagram", facts: facts, body: g.Caption, back: scrMain, edit: show,
+				send: func() tea.Cmd {
+					return m.run("Posting to Instagram "+acc, scrMain, func() error { return submit(m.ctx, s) }, func() tea.Cmd {
+						return tea.Batch(loadJobs, m.loadAcc(m.findAcct("instagram", acc), true))
+					})
+				},
+				dry: func(ctx context.Context) []check {
+					out := igLoginCheck(ctx, acc)
+					for _, p := range paths {
+						out = append(out, fileCheck(p))
 					}
-					return nil
-				}),
-			huh.NewInput().Title("When").Description(`empty for now, or e.g. "tomorrow 18:00"`).Value(&when).Validate(validWhen),
-		))
+					if n := strings.Count(g.Caption, "#"); n > 30 {
+						out = append(out, bad("%d hashtags, Instagram allows 30", n))
+					}
+					return append(out, whenCheck(s.At))
+				},
+			})
+		},
+			huh.NewGroup(
+				accountSelect[string]("Account", names, labels, &acc),
+				huh.NewInput().Title("File").Description("a video posts as a Reel; several files (space separated) make a carousel").
+					Value(&files).Validate(validFiles),
+				huh.NewText().Title("Caption").Lines(7).CharLimit(2200).Value(&caption),
+				huh.NewInput().Title("Collaborators").Description("up to 3 usernames, comma separated (optional)").Value(&collab).
+					Validate(func(s string) error {
+						if len(usernames(s)) > 3 {
+							return errors.New("3 at most")
+						}
+						return nil
+					}),
+				huh.NewInput().Title("When").Description(`empty for now, or e.g. "tomorrow 18:00"`).Value(&when).Validate(validWhen),
+			))
+	}
+	return show()
+}
+
+func baseNames(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = filepath.Base(p)
+	}
+	return out
 }
 
 func (m *app) liForm(pre string) tea.Cmd {
@@ -474,32 +531,53 @@ func (m *app) liForm(pre string) tea.Cmd {
 		names, labels = append(names, a.Name), append(labels, a.Name+"  "+or(a.Label, a.Author))
 	}
 	acc, text, media, when := or(pre, names[0]), "", "", ""
-	return m.showForm("Post to LinkedIn", scrMain, func() tea.Cmd {
-		l := &post.LinkedInOpts{Account: acc, Text: strings.TrimSpace(text), Visibility: "PUBLIC", Media: expandHome(strings.TrimSpace(media))}
-		s := &post.Spec{Targets: []string{"linkedin"}, LinkedIn: l}
-		var err error
-		if s.At, err = whenOrNow(when); err != nil {
-			return m.fail("LinkedIn post", err)
-		}
-		if err := s.Validate(); err != nil {
-			return m.fail("LinkedIn post", err)
-		}
-		return m.run("Posting to LinkedIn as "+acc, scrMain, func() error { return submit(m.ctx, s) }, func() tea.Cmd {
-			return tea.Batch(loadJobs, m.loadAcc(m.findAcct("linkedin", acc), true))
-		})
-	},
-		huh.NewGroup(
-			accountSelect[string]("Post as", names, labels, &acc),
-			huh.NewText().Title("Text").Lines(8).CharLimit(3000).Value(&text),
-			huh.NewInput().Title("Image or video").Description("optional").Value(&media).
-				Validate(func(s string) error {
-					if strings.TrimSpace(s) == "" {
-						return nil
+	var show func() tea.Cmd
+	show = func() tea.Cmd {
+		return m.showForm("Post to LinkedIn", scrMain, func() tea.Cmd {
+			l := &post.LinkedInOpts{Account: acc, Text: strings.TrimSpace(text), Visibility: "PUBLIC", Media: expandHome(strings.TrimSpace(media))}
+			s := &post.Spec{Targets: []string{"linkedin"}, LinkedIn: l}
+			var err error
+			if s.At, err = whenOrNow(when); err != nil {
+				return m.fail("LinkedIn post", err)
+			}
+			if err := s.Validate(); err != nil {
+				return m.fail("LinkedIn post", err)
+			}
+			facts := []string{m.fact("as", acc), m.fact("when", whenText(s.At)), m.fact("visible to", "anyone (public)")}
+			if l.Media != "" {
+				facts = append(facts, m.fact("media", filepath.Base(l.Media)))
+			}
+			return m.review(review{
+				title: "Post to LinkedIn", facts: facts, body: l.Text, back: scrMain, edit: show,
+				send: func() tea.Cmd {
+					return m.run("Posting to LinkedIn as "+acc, scrMain, func() error { return submit(m.ctx, s) }, func() tea.Cmd {
+						return tea.Batch(loadJobs, m.loadAcc(m.findAcct("linkedin", acc), true))
+					})
+				},
+				dry: func(ctx context.Context) []check {
+					out := []check{liLoginCheck(ctx, acc)}
+					out = append(out, liTextChecks(l.Text)...)
+					if l.Media != "" {
+						out = append(out, fileCheck(l.Media))
 					}
-					return validFile(s)
-				}),
-			huh.NewInput().Title("When").Description(`empty for now, or e.g. "tomorrow 09:00"`).Value(&when).Validate(validWhen),
-		))
+					return append(out, whenCheck(s.At))
+				},
+			})
+		},
+			huh.NewGroup(
+				accountSelect[string]("Post as", names, labels, &acc),
+				huh.NewText().Title("Text").Description("tag with @[Name](urn:li:organization:ID)").Lines(8).CharLimit(3000).Value(&text),
+				huh.NewInput().Title("Image or video").Description("optional").Value(&media).
+					Validate(func(s string) error {
+						if strings.TrimSpace(s) == "" {
+							return nil
+						}
+						return validFile(s)
+					}),
+				huh.NewInput().Title("When").Description(`empty for now, or e.g. "tomorrow 09:00"`).Value(&when).Validate(validWhen),
+			))
+	}
+	return show()
 }
 
 // withYT runs next with a YouTube channel picked: the YouTube tab's one,
@@ -540,35 +618,63 @@ func (m *app) uploadForm() tea.Cmd {
 	return m.withYT(func() tea.Cmd {
 		var file, title, desc, tags, when string
 		privacy := "public"
-		return m.showForm("Upload to YouTube: "+m.yt.Account, scrMain, func() tea.Cmd {
-			p := expandHome(strings.TrimSpace(file))
-			it := folder.Item{File: p, Path: p, Title: title, Description: strings.TrimSpace(desc),
-				Tags: splitTags(tags), Privacy: privacy}
-			at := time.Now()
-			if t, _ := whenOrNow(when); t != nil {
-				at = *t
-			}
-			yt := m.yt
-			return m.run("Uploading "+filepath.Base(p), scrMain, func() error {
-				res, err := uploadItem(m.ctx, yt, it, at)
-				if err == nil {
-					fmt.Println(res.URL)
+		yt := m.yt
+		var show func() tea.Cmd
+		show = func() tea.Cmd {
+			return m.showForm("Upload to YouTube: "+yt.Account, scrMain, func() tea.Cmd {
+				p := expandHome(strings.TrimSpace(file))
+				it := folder.Item{File: p, Path: p, Title: title, Description: strings.TrimSpace(desc),
+					Tags: splitTags(tags), Privacy: privacy}
+				at := time.Now()
+				w, _ := whenOrNow(when)
+				if w != nil {
+					at = *w
 				}
-				return err
-			}, func() tea.Cmd { return m.loadAcc(m.findAcct("youtube", yt.Account), true) })
-		},
-			huh.NewGroup(
-				huh.NewInput().Title("Video file").Value(&file).Validate(validFile),
-				huh.NewInput().Title("Title").CharLimit(100).Value(&title).Validate(func(s string) error {
-					if strings.TrimSpace(s) == "" {
-						return errors.New("required")
-					}
-					return nil
-				}),
-				huh.NewText().Title("Description").Lines(6).CharLimit(5000).Value(&desc),
-				huh.NewInput().Title("Tags").Description("comma separated").Value(&tags),
-				huh.NewSelect[string]().Title("Visibility").Options(huh.NewOptions("public", "unlisted", "private")...).Value(&privacy),
-				huh.NewInput().Title("When").Description(`empty for now, or e.g. "tomorrow 18:00"`).Value(&when).Validate(validWhen),
-			))
+				vis := privacy
+				if w != nil && time.Until(*w) > time.Minute {
+					vis = "private until " + w.Format("Mon Jan 02 15:04") + ", then " + privacy
+				}
+				body := it.Description
+				if len(it.Tags) > 0 {
+					body += "\n\ntags: " + strings.Join(it.Tags, ", ")
+				}
+				return m.review(review{
+					title: "Upload to YouTube",
+					facts: []string{m.fact("channel", yt.Account), m.fact("file", filepath.Base(p)), m.fact("title", it.Title),
+						m.fact("visibility", vis)},
+					body: body, back: scrMain, edit: show,
+					send: func() tea.Cmd {
+						return m.run("Uploading "+filepath.Base(p), scrMain, func() error {
+							res, err := uploadItem(m.ctx, yt, it, at)
+							if err == nil {
+								fmt.Println(res.URL)
+							}
+							return err
+						}, func() tea.Cmd { return m.loadAcc(m.findAcct("youtube", yt.Account), true) })
+					},
+					dry: func(ctx context.Context) []check {
+						out := []check{ytLoginCheck(ctx, yt.Account), fileCheck(p)}
+						if n := len([]rune(it.Title)); n > 100 {
+							out = append(out, bad("title is %d characters, YouTube allows 100", n))
+						}
+						return out
+					},
+				})
+			},
+				huh.NewGroup(
+					huh.NewInput().Title("Video file").Value(&file).Validate(validFile),
+					huh.NewInput().Title("Title").CharLimit(100).Value(&title).Validate(func(s string) error {
+						if strings.TrimSpace(s) == "" {
+							return errors.New("required")
+						}
+						return nil
+					}),
+					huh.NewText().Title("Description").Lines(6).CharLimit(5000).Value(&desc),
+					huh.NewInput().Title("Tags").Description("comma separated").Value(&tags),
+					huh.NewSelect[string]().Title("Visibility").Options(huh.NewOptions("public", "unlisted", "private")...).Value(&privacy),
+					huh.NewInput().Title("When").Description(`empty for now, or e.g. "tomorrow 18:00"`).Value(&when).Validate(validWhen),
+				))
+		}
+		return show()
 	})
 }

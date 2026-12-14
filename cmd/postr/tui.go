@@ -34,7 +34,7 @@ const (
 	scrMain screen = iota
 	scrForm
 	scrTask
-	scrPreview
+	scrReview
 	scrDetail
 )
 
@@ -116,6 +116,9 @@ type app struct {
 	flash string
 	// showKeys is the which-key panel at the bottom; on by default, ? toggles it
 	showKeys bool
+	// dry is DRY RUN mode: on at start, D toggles; nothing is sent while it's on
+	dry bool
+	rv  review
 
 	imgs    imgMode
 	thumbs  map[string]*thumb
@@ -208,7 +211,7 @@ func cmdTUI(ctx context.Context) error {
 		acc: map[string]int{}, ytC: map[string]*youtube.Client{}, ytVids: map[string][]youtube.Video{},
 		igMedia: map[string][]instagram.Media{}, igQuota: map[string][2]int{},
 		liRows: map[string][]liRow{}, liNote: map[string]string{},
-		errs: map[string]error{}, loading: map[string]bool{}, showKeys: true,
+		errs: map[string]error{}, loading: map[string]bool{}, showKeys: true, dry: true,
 		imgs: imageMode(), thumbs: map[string]*thumb{}}
 	m.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(m.st.accent))
 	m.logView = viewport.New()
@@ -236,6 +239,9 @@ func (m *app) Init() tea.Cmd {
 func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if t, ok := msg.(thumbMsg); ok {
 		return m, m.gotThumb(t)
+	}
+	if _, ok := msg.(dryMsg); ok && m.scr != scrReview {
+		return m, nil
 	}
 	model, cmd := m.update(msg)
 	return model, tea.Batch(cmd, m.wantThumbs())
@@ -343,8 +349,8 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateForm(msg)
 	case scrTask:
 		return m.updateTask(msg)
-	case scrPreview:
-		return m.updatePreview(msg)
+	case scrReview:
+		return m.updateReview(msg)
 	case scrDetail:
 		return m.updateDetail(msg)
 	}
@@ -454,6 +460,14 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.switchAcc(-1)
 	case "S":
 		return m, m.scheduleForm()
+	case "D":
+		m.dry = !m.dry
+		if m.dry {
+			m.flash = "DRY RUN on: nothing will be sent"
+		} else {
+			m.flash = "LIVE: enter on a review sends for real"
+		}
+		return m, nil
 	case "?":
 		m.showKeys = !m.showKeys
 		m.resize()
@@ -606,8 +620,8 @@ func (m *app) body(mw, mh int) string {
 		return m.st.section.Render(m.formName) + "\n\n" + m.form.View()
 	case scrTask:
 		return m.viewTask()
-	case scrPreview:
-		return m.viewPreview(mw)
+	case scrReview:
+		return m.viewReview(mw)
 	case scrDetail:
 		return m.viewDetail(mw, mh)
 	}
@@ -629,6 +643,11 @@ func (m *app) body(mw, mh int) string {
 // header: name and folder on the left, scheduler state on the right.
 func (m *app) header() string {
 	left := m.st.title.Render("postr") + m.st.muted.Render("  "+shortPath(m.dir))
+	mode := lipgloss.NewStyle().Background(m.st.warnC).Foreground(lipgloss.Color("#000000")).Bold(true).Render(" DRY RUN ")
+	if !m.dry {
+		mode = lipgloss.NewStyle().Background(m.st.badC).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Render(" LIVE ")
+	}
+	left += "  " + mode
 	right := m.st.muted.Render("scheduler ")
 	switch ok, known := daemonRunning(); {
 	case ok:
@@ -715,8 +734,8 @@ func (m *app) help() string {
 			return "working...  ctrl+c quits (and stops what's running)"
 		}
 		return "enter/esc continue  up/down scroll"
-	case scrPreview:
-		return "enter go ahead  esc cancel"
+	case scrReview:
+		return m.reviewHelp()
 	case scrDetail:
 		return "up/down pick  enter run  esc back"
 	}

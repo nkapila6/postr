@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"github.com/nkapila6/postr/internal/post"
 	"image/color"
 	"io"
 	"path/filepath"
@@ -97,8 +99,22 @@ type videoRefreshed struct {
 	vids []youtube.Video
 }
 
-func (m *app) videoTask(name string, work func() error) tea.Cmd {
-	return m.run(name, scrDetail, work, m.refresh)
+// videoTask reviews a change to the open video, then runs it.
+func (m *app) videoTask(name string, facts []string, body string, files []string, work func() error) tea.Cmd {
+	acc := m.yt.Account
+	return m.review(review{
+		title: name,
+		facts: append([]string{m.fact("video", m.video.Title), m.fact("channel", acc)}, facts...),
+		body:  body, back: scrDetail,
+		send: func() tea.Cmd { return m.run(name, scrDetail, work, m.refresh) },
+		dry: func(ctx context.Context) []check {
+			out := []check{ytLoginCheck(ctx, acc)}
+			for _, f := range files {
+				out = append(out, fileCheck(f))
+			}
+			return out
+		},
+	})
 }
 
 func (m *app) videoAction(a string) tea.Cmd {
@@ -108,7 +124,7 @@ func (m *app) videoAction(a string) tea.Cmd {
 	case "Edit title, description, tags":
 		title, desc, tags := v.Title, v.Description, strings.Join(v.Tags, ", ")
 		return m.showForm("Edit: "+v.Title, scrDetail, func() tea.Cmd {
-			return m.videoTask("Saving", func() error {
+			return m.videoTask("Save title, description, tags", []string{m.fact("new title", title), m.fact("tags", tags)}, desc, nil, func() error {
 				return yt.Update(ctx, id, func(sn, _ map[string]any) {
 					sn["title"], sn["description"], sn["tags"] = title, desc, splitTags(tags)
 				})
@@ -122,7 +138,7 @@ func (m *app) videoAction(a string) tea.Cmd {
 	case "Change visibility":
 		p := v.Privacy
 		return m.showForm("Visibility: "+v.Title, scrDetail, func() tea.Cmd {
-			return m.videoTask("Setting "+p, func() error {
+			return m.videoTask("Change visibility", []string{m.fact("visibility", v.Privacy+" -> "+p)}, "", nil, func() error {
 				return yt.Update(ctx, id, func(_, st map[string]any) {
 					st["privacyStatus"] = p
 					delete(st, "publishAt")
@@ -131,17 +147,14 @@ func (m *app) videoAction(a string) tea.Cmd {
 		}, huh.NewGroup(huh.NewSelect[string]().Title("Visibility").
 			Options(huh.NewOptions("public", "unlisted", "private")...).Value(&p)))
 	case "Publish now":
-		yes := false
-		return m.showForm("Publish: "+v.Title, scrDetail, func() tea.Cmd {
-			if !yes {
-				return nil
-			}
-			return m.videoTask("Publishing", func() error { return publishAt(ctx, yt, id, "") })
-		}, huh.NewGroup(huh.NewConfirm().Title("Make it public now?").Affirmative("Publish").Negative("Cancel").Value(&yes)))
+		return m.videoTask("Publish now", []string{m.fact("visibility", v.Privacy+" -> public, right away")}, "", nil,
+			func() error { return publishAt(ctx, yt, id, "") })
 	case "Reschedule":
 		when := "tomorrow 18:00"
 		return m.showForm("Reschedule: "+v.Title, scrDetail, func() tea.Cmd {
-			return m.videoTask("Rescheduling", func() error { return publishAt(ctx, yt, id, when) })
+			at, _ := whenOrNow(when)
+			return m.videoTask("Reschedule", []string{m.fact("goes public", whenText(at))}, "", nil,
+				func() error { return publishAt(ctx, yt, id, when) })
 		}, huh.NewGroup(huh.NewInput().Title("Go public at").Value(&when).Validate(func(s string) error {
 			if strings.TrimSpace(s) == "" {
 				return errors.New("required")
@@ -167,8 +180,9 @@ func (m *app) videoAction(a string) tea.Cmd {
 		var file string
 		lang := "en"
 		return m.showForm("Captions: "+v.Title, scrDetail, func() tea.Cmd {
-			return m.videoTask("Adding captions", func() error {
-				return yt.AddCaptions(ctx, id, expandHome(strings.TrimSpace(file)), lang, "")
+			f := expandHome(strings.TrimSpace(file))
+			return m.videoTask("Add captions", []string{m.fact("file", filepath.Base(f)), m.fact("language", lang)}, "", []string{f}, func() error {
+				return yt.AddCaptions(ctx, id, f, lang, "")
 			})
 		}, huh.NewGroup(
 			huh.NewInput().Title(".srt or .vtt file").Value(&file).Validate(validFile),
@@ -177,8 +191,9 @@ func (m *app) videoAction(a string) tea.Cmd {
 	case "Set thumbnail":
 		var file string
 		return m.showForm("Thumbnail: "+v.Title, scrDetail, func() tea.Cmd {
-			return m.videoTask("Setting thumbnail", func() error {
-				return yt.SetThumbnail(ctx, id, expandHome(strings.TrimSpace(file)))
+			f := expandHome(strings.TrimSpace(file))
+			return m.videoTask("Set thumbnail", []string{m.fact("image", filepath.Base(f))}, "", []string{f}, func() error {
+				return yt.SetThumbnail(ctx, id, f)
 			})
 		}, huh.NewGroup(huh.NewInput().Title("Image file").Description("JPG or PNG, under 2 MB").Value(&file).Validate(validFile)))
 	case "Add to playlist":
@@ -189,10 +204,18 @@ func (m *app) videoAction(a string) tea.Cmd {
 	case "Delete":
 		var typed string
 		return m.showForm("Delete: "+v.Title, scrDetail, func() tea.Cmd {
-			return m.run("Deleting "+v.Title, scrMain, func() error { return yt.Delete(ctx, id) }, func() tea.Cmd {
-				m.scr = scrMain
-				return m.loadAcc(m.findAcct("youtube", yt.Account), true)
-			})
+			r := review{
+				title: "Delete video", back: scrDetail,
+				facts: []string{m.fact("video", v.Title), m.fact("channel", yt.Account), m.st.bad.Render("Deleted for good, there's no undo.")},
+				send: func() tea.Cmd {
+					return m.run("Deleting "+v.Title, scrMain, func() error { return yt.Delete(ctx, id) }, func() tea.Cmd {
+						m.scr = scrMain
+						return m.loadAcc(m.findAcct("youtube", yt.Account), true)
+					})
+				},
+				dry: func(ctx context.Context) []check { return []check{ytLoginCheck(ctx, yt.Account)} },
+			}
+			return m.review(r)
 		}, huh.NewGroup(huh.NewInput().Title("Type the title to delete it for good").
 			Description(v.Title).Value(&typed).Validate(func(s string) error {
 			if strings.TrimSpace(s) != strings.TrimSpace(v.Title) {
@@ -224,7 +247,15 @@ func (m *app) replyForm() tea.Cmd {
 		if pickI < 0 || strings.TrimSpace(text) == "" {
 			return nil
 		}
-		return m.run("Replying to "+cs[pickI].Author, scrDetail, func() error { return yt.Reply(ctx, cs[pickI].ID, text) }, nil)
+		c := cs[pickI]
+		return m.review(review{
+			title: "Reply on YouTube", back: scrDetail, body: text,
+			facts: []string{m.fact("to", c.Author), m.fact("their comment", oneLine(c.Text, 80)), m.fact("channel", yt.Account)},
+			send: func() tea.Cmd {
+				return m.run("Replying to "+c.Author, scrDetail, func() error { return yt.Reply(ctx, c.ID, text) }, nil)
+			},
+			dry: func(ctx context.Context) []check { return []check{ytLoginCheck(ctx, yt.Account)} },
+		})
 	},
 		huh.NewGroup(huh.NewSelect[int]().Title("Which comment").Options(opts...).Value(&pickI)),
 		huh.NewGroup(huh.NewText().Title("Reply").Lines(4).Value(&text)).WithHideFunc(func() bool { return pickI < 0 }),
@@ -246,13 +277,20 @@ func (m *app) playlistForm(pls []youtube.Playlist) tea.Cmd {
 				m.flash = "https://youtube.com/playlist?list=" + plID
 				return nil
 			}
-			return m.run("Creating playlist", scrMain, func() error {
-				pid, err := yt.CreatePlaylist(ctx, newTitle, newPriv)
-				if err == nil {
-					fmt.Println("created", newTitle, "https://youtube.com/playlist?list="+pid)
-				}
-				return err
-			}, nil)
+			return m.review(review{
+				title: "Create playlist", back: scrMain,
+				facts: []string{m.fact("title", newTitle), m.fact("visibility", newPriv), m.fact("channel", yt.Account)},
+				send: func() tea.Cmd {
+					return m.run("Creating playlist", scrMain, func() error {
+						pid, err := yt.CreatePlaylist(ctx, newTitle, newPriv)
+						if err == nil {
+							fmt.Println("created", newTitle, "https://youtube.com/playlist?list="+pid)
+						}
+						return err
+					}, nil)
+				},
+				dry: func(ctx context.Context) []check { return []check{ytLoginCheck(ctx, yt.Account)} },
+			})
 		},
 			huh.NewGroup(huh.NewSelect[string]().Title("Playlists (pick one for its link)").Options(opts...).Value(&plID)),
 			huh.NewGroup(
@@ -267,7 +305,13 @@ func (m *app) playlistForm(pls []youtube.Playlist) tea.Cmd {
 		)
 	}
 	return m.showForm("Add to playlist", scrDetail, func() tea.Cmd {
-		return m.videoTask("Adding to playlist", func() error {
+		target := "new playlist " + newTitle + " (" + newPriv + ")"
+		for _, p := range pls {
+			if p.ID == plID {
+				target = p.Title
+			}
+		}
+		return m.videoTask("Add to playlist", []string{m.fact("playlist", target)}, "", nil, func() error {
 			target := plID
 			if target == "" {
 				var err error
@@ -290,6 +334,33 @@ func (m *app) playlistForm(pls []youtube.Playlist) tea.Cmd {
 			huh.NewSelect[string]().Title("Visibility").Options(huh.NewOptions("public", "unlisted", "private")...).Value(&newPriv),
 		).WithHideFunc(func() bool { return plID != "" }),
 	)
+}
+
+// specChecks are the dry-run checks for a post spec: logins, files, timing.
+func specChecks(ctx context.Context, s *post.Spec, at *time.Time) []check {
+	var out []check
+	if err := s.Validate(); err != nil {
+		out = append(out, bad("%v", err))
+	}
+	if g := s.Instagram; g != nil {
+		out = append(out, loginCheck(ctx, "instagram", g.Account)...)
+		for _, f := range append([]string{g.Media}, g.Carousel...) {
+			if f != "" {
+				out = append(out, fileCheck(f))
+			}
+		}
+	}
+	if l := s.LinkedIn; l != nil {
+		out = append(out, loginCheck(ctx, "linkedin", or(l.Account, "default"))...)
+		out = append(out, liTextChecks(or(l.Text, s.Text))...)
+		if l.Media != "" {
+			out = append(out, fileCheck(l.Media))
+		}
+	}
+	if y := s.YouTube; y != nil {
+		out = append(out, loginCheck(ctx, "youtube", y.Account)...)
+	}
+	return append(out, whenCheck(at))
 }
 
 // --- queue ---
@@ -465,7 +536,24 @@ func (m *app) specForm() tea.Cmd {
 		if now {
 			args = append([]string{"--now"}, args...)
 		}
-		return m.run("Posting "+filepath.Base(file), scrMain, func() error { return cmdPost(ctx, args) }, func() tea.Cmd { return loadJobs })
+		path := expandHome(strings.TrimSpace(file))
+		spec, err := post.Load(path)
+		if err != nil {
+			return m.fail("Reading "+filepath.Base(path), err)
+		}
+		at := spec.At
+		if now {
+			at = nil
+		}
+		return m.review(review{
+			title: "Post a spec file", back: scrMain,
+			facts: []string{m.fact("file", filepath.Base(path)), m.fact("to", strings.Join(spec.Targets, ", ")), m.fact("when", whenText(at))},
+			body:  spec.Text,
+			send: func() tea.Cmd {
+				return m.run("Posting "+filepath.Base(path), scrMain, func() error { return cmdPost(ctx, args) }, func() tea.Cmd { return loadJobs })
+			},
+			dry: func(ctx context.Context) []check { return specChecks(ctx, spec, at) },
+		})
 	}, huh.NewGroup(
 		huh.NewInput().Title("Spec file").Description("JSON, as in postr post FILE (see the README)").Value(&file).Validate(validFile),
 		huh.NewConfirm().Title("Ignore its time and post now?").Value(&now),

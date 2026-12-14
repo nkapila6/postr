@@ -509,25 +509,25 @@ func (m *app) liDetail(a acct, r liRow) {
 }
 
 func (m *app) liDelete(a acct, r liRow) tea.Cmd {
-	yes := false
 	ctx := m.ctx
-	return m.showForm("Delete LinkedIn post", scrMain, func() tea.Cmd {
-		if !yes {
-			return nil
-		}
-		return m.run("Deleting the post", scrMain, func() error {
-			c, err := liClient(linkedin.ProfileName(a.name))
-			if err != nil {
-				return err
-			}
-			if err := c.Delete(ctx, r.id); err != nil {
-				return err
-			}
-			fmt.Println("deleted", r.id)
-			return history.MarkDeleted("linkedin", r.id)
-		}, func() tea.Cmd { return m.loadAcc(a, true) })
-	}, huh.NewGroup(huh.NewConfirm().Title("Delete this post from LinkedIn? It can't be undone.").
-		Description(oneLine(r.text, 120)).Affirmative("Delete").Negative("Keep").Value(&yes)))
+	return m.review(review{
+		title: "Delete LinkedIn post", back: scrMain, body: r.text,
+		facts: []string{m.fact("as", a.name), m.fact("post", r.id), m.st.bad.Render("Deleted for good, there's no undo.")},
+		send: func() tea.Cmd {
+			return m.run("Deleting the post", scrMain, func() error {
+				c, err := liClient(linkedin.ProfileName(a.name))
+				if err != nil {
+					return err
+				}
+				if err := c.Delete(ctx, r.id); err != nil {
+					return err
+				}
+				fmt.Println("deleted", r.id)
+				return history.MarkDeleted("linkedin", r.id)
+			}, func() tea.Cmd { return m.loadAcc(a, true) })
+		},
+		dry: func(ctx context.Context) []check { return []check{liLoginCheck(ctx, a.name)} },
+	})
 }
 
 // --- new post from anywhere ---

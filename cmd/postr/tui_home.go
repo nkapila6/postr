@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image/color"
@@ -450,11 +451,48 @@ func (m *app) keyAccounts(key string) tea.Cmd {
 }
 
 // runDue publishes whatever in the queue is due, like one tick of the scheduler.
+// runDue posts every queued job whose time has come, after a review.
 func (m *app) runDue() tea.Cmd {
+	store, err := queue.Open()
+	if err != nil {
+		return m.fail("Opening the queue", err)
+	}
+	jobs, err := store.List()
+	if err != nil {
+		return m.fail("Reading the queue", err)
+	}
+	var due []*queue.Job
+	now := time.Now()
+	for _, j := range jobs {
+		if j.Status == queue.Pending && !j.At.After(now) && !j.NextTry.After(now) {
+			due = append(due, j)
+		}
+	}
+	if len(due) == 0 {
+		m.flash = "nothing is due yet"
+		return nil
+	}
+	var facts []string
+	for _, j := range due {
+		facts = append(facts, m.fact(j.At.Format("Jan 02 15:04"), jobLabel(j)))
+	}
 	ctx := m.ctx
-	return m.run("Posting what's due", scrMain, func() error {
-		return cmdRun(ctx, []string{"--once"})
-	}, func() tea.Cmd { return loadJobs })
+	return m.review(review{
+		title: fmt.Sprintf("Post %d due job(s) now", len(due)), facts: facts, back: scrMain,
+		send: func() tea.Cmd {
+			return m.run("Posting what's due", scrMain, func() error {
+				return cmdRun(ctx, []string{"--once"})
+			}, func() tea.Cmd { return loadJobs })
+		},
+		dry: func(ctx context.Context) []check {
+			var out []check
+			for _, j := range due {
+				s := j.Spec
+				out = append(out, specChecks(ctx, &s, nil)...)
+			}
+			return out
+		},
+	})
 }
 
 func validAccountName(s string) error {
