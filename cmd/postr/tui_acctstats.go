@@ -20,6 +20,8 @@ type acctStats struct {
 	days   map[string][]youtube.Day // YouTube Analytics, last 28 days
 	igProf map[string]instagram.Profile
 	ins    map[string]instagram.Insights // by media id
+	// views by traffic source and by country, every YouTube account added up
+	traffic, countries map[string]int64
 	// notes say what's missing and how to get it, at most one per kind
 	noWatch, noInsights bool
 	loaded              bool
@@ -37,6 +39,7 @@ func (m *app) loadAcctStats() tea.Cmd {
 		ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 		defer cancel()
 		out := acctStats{yt: map[string]youtube.ChannelStats{}, days: map[string][]youtube.Day{},
+			traffic: map[string]int64{}, countries: map[string]int64{},
 			igProf: map[string]instagram.Profile{}, ins: map[string]instagram.Insights{}, loaded: true}
 		var mu sync.Mutex
 		var wg sync.WaitGroup
@@ -54,7 +57,18 @@ func (m *app) loadAcctStats() tea.Cmd {
 					}
 					st, err := c.ChannelStats(ctx)
 					days, derr := c.Analytics(ctx, 28)
+					var src, geo []youtube.Share
+					if derr == nil {
+						src, _ = c.TrafficSources(ctx, 28)
+						geo, _ = c.Countries(ctx, 28)
+					}
 					mu.Lock()
+					for _, s := range src {
+						out.traffic[s.Key] += s.Views
+					}
+					for _, s := range geo {
+						out.countries[s.Key] += s.Views
+					}
 					defer mu.Unlock()
 					if err == nil {
 						out.yt[a.name] = st

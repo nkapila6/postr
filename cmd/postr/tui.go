@@ -126,7 +126,7 @@ type app struct {
 	// Home: c flips between the list (with the week strip) and the month
 	homeCal   bool
 	homeLanes bool // L: lanes view, wins over homeCal
-	homeList  bool // v: hide the stats dashboard, just the list
+	homeView  int  // v cycles: 0 stats and list, 1 stats only, 2 list only
 	lanes     laneState
 	calDay    time.Time
 	weekOff   int
@@ -198,11 +198,14 @@ type app struct {
 	igMedia map[string][]instagram.Media
 	igQuota map[string][2]int
 	astats  acctStats
-	asked   bool // account stats requested once the post lists are in
-	liRows  map[string][]liRow
-	liNote  map[string]string
-	errs    map[string]error // "platform:account"
-	loading map[string]bool
+	// audience retention per video id, and the video waiting for a fetch
+	retention map[string]retention
+	retWant   *youtube.Video
+	asked     bool // account stats requested once the post lists are in
+	liRows    map[string][]liRow
+	liNote    map[string]string
+	errs      map[string]error // "platform:account"
+	loading   map[string]bool
 
 	// youtube tab
 	yt       *youtube.Client // the channel being looked at
@@ -288,6 +291,9 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	model, cmd := m.update(msg)
+	if m.retWant != nil {
+		cmd = tea.Batch(cmd, m.fetchRetention())
+	}
 	if !m.asked && len(m.ytVids)+len(m.igMedia) > 0 && !m.anyLoading() {
 		m.asked = true
 		cmd = tea.Batch(cmd, m.loadAcctStats())
@@ -334,6 +340,9 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.paused, _ = queue.Paused()
 		return m, nil
 
+	case retentionMsg:
+		m.gotRetention(msg)
+		return m, nil
 	case acctStatsMsg:
 		m.astats = acctStats(msg)
 		return m, nil

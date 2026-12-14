@@ -58,14 +58,7 @@ func (c *Client) Analytics(ctx context.Context, days int) ([]Day, error) {
 		"dimensions": {"day"},
 		"sort":       {"day"},
 	}
-	var r struct {
-		Rows [][]any `json:"rows"`
-	}
-	err := c.call(ctx, http.MethodGet, "https://youtubeanalytics.googleapis.com/v2/reports?"+q.Encode(), nil, &r)
-	var ae *APIError
-	if errors.As(err, &ae) && (ae.Status == 401 || ae.Status == 403) {
-		return nil, ErrNoAnalytics
-	}
+	rows, err := c.report(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -76,12 +69,102 @@ func (c *Client) Analytics(ctx context.Context, days int) ([]Day, error) {
 		return 0
 	}
 	var out []Day
-	for _, row := range r.Rows {
+	for _, row := range rows {
 		if len(row) < 7 {
 			continue
 		}
 		d, _ := time.Parse("2006-01-02", row[0].(string))
 		out = append(out, Day{d, num(row[1]), num(row[2]), num(row[3]), num(row[4]), num(row[5]), num(row[6])})
+	}
+	return out, nil
+}
+
+func (c *Client) report(ctx context.Context, q url.Values) ([][]any, error) {
+	var r struct {
+		Rows [][]any `json:"rows"`
+	}
+	err := c.call(ctx, http.MethodGet, "https://youtubeanalytics.googleapis.com/v2/reports?"+q.Encode(), nil, &r)
+	var ae *APIError
+	if errors.As(err, &ae) && (ae.Status == 401 || ae.Status == 403) {
+		return nil, ErrNoAnalytics
+	}
+	return r.Rows, err
+}
+
+func f64(v any) float64 {
+	f, _ := v.(float64)
+	return f
+}
+
+// Share is one slice of a breakdown: a traffic source or a country.
+type Share struct {
+	Key   string
+	Views int64
+}
+
+// breakdown is views over the last `days` days split by one dimension.
+func (c *Client) breakdown(ctx context.Context, dim string, days int) ([]Share, error) {
+	end := time.Now().UTC()
+	rows, err := c.report(ctx, url.Values{
+		"ids":        {"channel==MINE"},
+		"startDate":  {end.AddDate(0, 0, -days).Format("2006-01-02")},
+		"endDate":    {end.Format("2006-01-02")},
+		"metrics":    {"views"},
+		"dimensions": {dim},
+		"sort":       {"-views"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []Share
+	for _, r := range rows {
+		if len(r) >= 2 {
+			k, _ := r[0].(string)
+			out = append(out, Share{k, int64(f64(r[1]))})
+		}
+	}
+	return out, nil
+}
+
+// TrafficSources says where views came from: SHORTS, YT_SEARCH, RELATED_VIDEO...
+func (c *Client) TrafficSources(ctx context.Context, days int) ([]Share, error) {
+	return c.breakdown(ctx, "insightTrafficSourceType", days)
+}
+
+// Countries is views by ISO 3166-1 alpha-2 country code.
+func (c *Client) Countries(ctx context.Context, days int) ([]Share, error) {
+	return c.breakdown(ctx, "country", days)
+}
+
+// RetentionPoint is how many viewers were still watching at a point in a
+// video. Watch is the share of views still watching (above 1 means rewatches,
+// common on Shorts). Relative compares that to similar videos, 0.5 is average.
+type RetentionPoint struct {
+	At, Watch, Relative float64
+}
+
+// Retention is a video's audience retention curve, in 100 steps.
+func (c *Client) Retention(ctx context.Context, videoID, published string) ([]RetentionPoint, error) {
+	start := "2005-02-14"
+	if t, err := time.Parse(time.RFC3339, published); err == nil {
+		start = t.UTC().Format("2006-01-02")
+	}
+	rows, err := c.report(ctx, url.Values{
+		"ids":        {"channel==MINE"},
+		"startDate":  {start},
+		"endDate":    {time.Now().UTC().Format("2006-01-02")},
+		"metrics":    {"audienceWatchRatio,relativeRetentionPerformance"},
+		"dimensions": {"elapsedVideoTimeRatio"},
+		"filters":    {"video==" + videoID},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []RetentionPoint
+	for _, r := range rows {
+		if len(r) >= 3 {
+			out = append(out, RetentionPoint{f64(r[0]), f64(r[1]), f64(r[2])})
+		}
 	}
 	return out, nil
 }

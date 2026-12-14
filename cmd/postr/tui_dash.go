@@ -289,6 +289,7 @@ func (m *app) dashboard(mw, room int) (string, int) {
 	}
 	add(m.dashTiles(mw))
 	add(m.dashCharts(mw))
+	add(m.dashReach(mw))
 	add(m.dashPulse(mw))
 	if notes := m.dashNotes(); notes != "" {
 		add(notes)
@@ -310,4 +311,72 @@ func plural(n int, what string) string {
 		return "1 " + what
 	}
 	return fmt.Sprintf("%d %ss", n, what)
+}
+
+// sourceName turns YouTube's traffic source codes into plain words.
+var sourceName = map[string]string{
+	"SHORTS": "Shorts feed", "YT_SEARCH": "YouTube search", "EXT_URL": "other sites",
+	"YT_OTHER_PAGE": "other YouTube pages", "NO_LINK_OTHER": "direct or unknown",
+	"SUBSCRIBER": "subscriptions", "YT_CHANNEL": "your channel page", "NOTIFICATION": "notifications",
+	"RELATED_VIDEO": "suggested videos", "PLAYLIST": "playlists", "YT_PLAYLIST_PAGE": "playlist pages",
+	"END_SCREEN": "end screens", "HASHTAGS": "hashtags", "NO_LINK_EMBEDDED": "embeds",
+	"ADVERTISING": "ads", "SOUND_PAGE": "sound pages", "CAMPAIGN_CARD": "cards",
+	"ANNOTATION": "cards", "LIVE_REDIRECT": "live redirects", "SHORTS_CONTENT_LINKS": "links in Shorts",
+	"VIDEO_REMIXES": "remixes", "IMMERSIVE_LIVE": "live", "PRODUCT_PAGE": "product pages",
+}
+
+// dashReach is where YouTube views came from: the traffic sources as a donut,
+// and countries on a world map with the top few listed.
+func (m *app) dashReach(mw int) string {
+	if len(m.astats.traffic) == 0 && len(m.astats.countries) == 0 {
+		return ""
+	}
+	const h = 11
+	var cols []string
+	left := mw
+	if len(m.astats.traffic) > 0 {
+		keys := make([]string, 0, len(m.astats.traffic))
+		for k := range m.astats.traffic {
+			keys = append(keys, k)
+		}
+		sort.Slice(keys, func(a, b int) bool { return m.astats.traffic[keys[a]] > m.astats.traffic[keys[b]] })
+		var vals []float64
+		var labels []string
+		for _, k := range keys {
+			vals = append(vals, float64(m.astats.traffic[k]))
+			labels = append(labels, or(sourceName[k], strings.ToLower(strings.ReplaceAll(k, "_", " "))))
+		}
+		pw := min(50, left)
+		pie := plot.Pie{Values: vals, Labels: labels, Donut: true}
+		cols = append(cols, lipgloss.NewStyle().Width(pw+2).Render(
+			m.st.section.Render("Where YouTube views come from, 28 days")+"\n"+m.draw(pie.Draw(pw, h, chartMode))))
+		left -= pw + 2
+	}
+	if len(m.astats.countries) > 0 && left >= 50 {
+		vals := map[string]float64{}
+		keys := make([]string, 0, len(m.astats.countries))
+		for k, v := range m.astats.countries {
+			if v > 0 {
+				vals[k] = float64(v)
+				keys = append(keys, k)
+			}
+		}
+		sort.Slice(keys, func(a, b int) bool { return vals[keys[a]] > vals[keys[b]] })
+		listW := 16
+		mapW := min(72, left-listW-2)
+		world := plot.Map{Values: vals, Log: true}
+		_, rows := world.Fit(mapW, h, chartMode)
+		g := plot.NewGrid(mapW+2+listW, h)
+		paste(g, world.Draw(mapW, rows, chartMode), 0, 0)
+		total := 0.0
+		for _, v := range vals {
+			total += v
+		}
+		for i, k := range keys[:min(h, len(keys))] {
+			g.Text(mapW+2, i, k, plot.Fg, true)
+			g.TextRight(mapW+2+listW, i, fmt.Sprintf("%s  %2.0f%%", short(int(vals[k])), vals[k]*100/total), plot.Mute, false)
+		}
+		cols = append(cols, m.st.section.Render("Views by country, 28 days")+"\n"+m.draw(g))
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, cols...)
 }

@@ -38,7 +38,7 @@ Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The keys for each
 | Key | View |
 |---|---|
 | | stats on top, then every post in one list |
-| `v` | hide or show the stats |
+| `v` | cycle: stats and list, stats only, list only |
 | `c` | month calendar, enter on a day shows its posts as picture cards |
 | `L` | lanes: one row per account, one column per day |
 | `H` | activity heatmap for the last 6 months |
@@ -49,9 +49,12 @@ Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The keys for each
 
 - a tile per account: subscribers or followers, the change over the last week, posts and likes in the last 30 days
 - views over the last 30 days, posts by account (donut), your top YouTube posts
+- where YouTube views come from (Shorts feed, search, other sites...) and a world map of views by country
 - a posting pulse: posts sent per day above the line, the likes they got below
-- watch time shows once YouTube is logged in again with the analytics permission (see Logging in)
 - a post's own page has a line chart of its views or likes over time, from the daily snapshots
+- a video's page has its audience retention curve: how many viewers are still watching at each point, and when half of them are gone
+
+Watch time, traffic sources, countries and retention come from the YouTube Analytics API (see Logging in). YouTube's numbers run about 2 days behind, so brand new videos show "no data yet".
 
 Charts are drawn with [tuios plot](https://tuios.dev/docs/libraries/plot) in your theme's colours.
 

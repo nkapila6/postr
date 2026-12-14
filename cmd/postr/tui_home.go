@@ -293,7 +293,11 @@ func (m *app) viewHome(mw, mh int) string {
 		return b.String() + m.monthGrid(days, mw, mh-6)
 	}
 	listH := mh - 7
-	if !m.homeList && mh >= 30 {
+	if m.homeView == 1 {
+		dash, _ := m.dashboard(mw, mh-6)
+		return b.String() + dash
+	}
+	if m.homeView == 0 && mh >= 30 {
 		// the dashboard gets what's left after a usable list (about 8 rows)
 		dash, n := m.dashboard(mw, mh-7-14)
 		if n > 0 {
@@ -374,7 +378,7 @@ func (m *app) keyHome(key string) tea.Cmd {
 		return nil
 	}
 	if key == "v" {
-		m.homeList = !m.homeList
+		m.homeView = (m.homeView + 1) % 3
 		return nil
 	}
 	if m.homeLanes {

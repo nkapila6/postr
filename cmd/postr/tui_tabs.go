@@ -310,6 +310,7 @@ func (m *app) openVideo(v youtube.Video) {
 	}
 	if !v.Scheduled() {
 		facts = append(facts, m.growth("youtube", v.ID, "views")...)
+		facts = append(facts, m.retentionFacts(v)...)
 	}
 	m.openDetail(itemDetail{thumb: v.Thumbnail, title: v.Title, facts: facts, body: body, actions: videoActions, do: m.videoAction})
 }
