@@ -6,6 +6,8 @@ Schedule posts to YouTube, Instagram and LinkedIn from the terminal. Point it at
 
 One Go binary. The API clients are standard library; the interactive app uses Charm's Bubble Tea, Lip Gloss and Huh. Several accounts per platform, so your personal channel, a podcast and a company page can all live side by side.
 
+![Home: the week strip and every account's posts in one timeline](assets/home.png)
+
 ## Install
 
 ```sh
@@ -104,6 +106,8 @@ Nothing is sent without a review. Posting, uploading, scheduling, editing or del
 postr starts in **DRY RUN** mode (yellow badge in the header): enter on a review only runs the checks. `D` switches to **LIVE** (red badge) and back. The background scheduler isn't affected; anything already queued still goes out on time.
 
 A panel at the bottom lists every key for the tab you're on. `?` hides it when you know them. `S` schedules the folder you're in from any tab; run postr from the episode folder or its `reels/` folder, it finds the `upload.md` either way.
+
+![Home with the month calendar](assets/calendar.png)
 
 The mouse works too: the wheel scrolls lists and menus, a click selects a row and a second click opens it, and tabs, accounts, week and calendar days, actions in a detail view and keys in the bottom panel are all clickable. Hold shift (option in some terminals) to select text the usual way.
 
