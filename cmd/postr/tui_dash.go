@@ -318,7 +318,9 @@ func (m *app) dashReach(mw int) string {
 		for k := range m.astats.Traffic {
 			keys = append(keys, k)
 		}
-		sort.Slice(keys, func(a, b int) bool { return rank(m.astats.Traffic[keys[a]], m.astats.Traffic[keys[b]], keys[a], keys[b]) })
+		sort.Slice(keys, func(a, b int) bool {
+			return rank(m.astats.Traffic[keys[a]], m.astats.Traffic[keys[b]], keys[a], keys[b])
+		})
 		var vals []float64
 		var labels []string
 		for _, k := range keys {
