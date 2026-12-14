@@ -70,6 +70,8 @@ postr auth linkedin --org --account mycompany
 
 The page login asks for `w_organization_social`, `r_organization_social` (so the app can list the page's posts), `rw_organization_admin` and `w_member_social`. If LinkedIn refuses one, set your own list with `POSTR_LINKEDIN_ORG_SCOPES="w_organization_social rw_organization_admin"`.
 
+To tag a company or person, write `@[Luxtron Systems](urn:li:organization:12345)` or `@[Jane Doe](urn:li:person:ID)` in the text. The name has to match their LinkedIn name exactly or it shows as plain text. A company's number is in its page admin URL (`linkedin.com/company/<number>/admin`); a person's ID isn't something LinkedIn shows you, so person tags are only practical for IDs you already have. Anything else with `@` is posted as plain text.
+
 LinkedIn logins last 60 days with no automatic renewal; postr warns you a few days before.
 
 `postr accounts` shows everything you're logged in to.

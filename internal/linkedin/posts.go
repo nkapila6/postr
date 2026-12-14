@@ -118,7 +118,8 @@ func (c *Client) Delete(ctx context.Context, postURN string) error {
 }
 
 var (
-	urlRe = regexp.MustCompile(`https?://\S+`)
+	// URLs pass through untouched; mentions keep their syntax so they become tags.
+	keepRe = regexp.MustCompile(`https?://\S+|@\[([^\]\n]+)\]\((urn:li:(?:person|organization):[A-Za-z0-9_-]+)\)`)
 	// LinkedIn's "little" text format reserves these. '#' is left alone so hashtags still work.
 	reserved = strings.NewReplacer(
 		`\`, `\\`, `|`, `\|`, `{`, `\{`, `}`, `\}`, `@`, `\@`,
@@ -127,14 +128,20 @@ var (
 	)
 )
 
-// Escape makes plain text safe for the commentary field, leaving URLs untouched.
+// Escape makes plain text safe for the commentary field. URLs are left alone,
+// and @[Name](urn:li:person:ID) or @[Name](urn:li:organization:ID) stay mentions.
 func Escape(s string) string {
 	var b strings.Builder
 	last := 0
-	for _, loc := range urlRe.FindAllStringIndex(s, -1) {
-		b.WriteString(reserved.Replace(s[last:loc[0]]))
-		b.WriteString(s[loc[0]:loc[1]])
-		last = loc[1]
+	for _, m := range keepRe.FindAllStringSubmatchIndex(s, -1) {
+		b.WriteString(reserved.Replace(s[last:m[0]]))
+		if m[2] >= 0 {
+			// the name is plain text inside the mention, so it still needs escaping
+			b.WriteString("@[" + reserved.Replace(s[m[2]:m[3]]) + "](" + s[m[4]:m[5]] + ")")
+		} else {
+			b.WriteString(s[m[0]:m[1]])
+		}
+		last = m[1]
 	}
 	b.WriteString(reserved.Replace(s[last:]))
 	return b.String()
