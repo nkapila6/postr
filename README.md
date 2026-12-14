@@ -97,13 +97,15 @@ Run `postr` with no arguments. Tabs along the top, switch with `1`-`6`, `tab`, o
   - Instagram: recent posts with likes and comments, and how much of the 50-a-day limit is used.
   - LinkedIn: LinkedIn won't let apps read your own profile's posts, so this lists what postr posted (kept in `history.jsonl`). Company pages also show the page's posts. `d` deletes, `o` lists the pages you admin.
 - **Queue**: waiting, failed and sent Instagram/LinkedIn posts. Cancel, retry, post what's due now, or post a spec file.
-- **Accounts**: add accounts (`a`) or log in again (enter). Logging in hands the terminal to `postr auth` and comes back when it's done. The scheduler can be turned on and off here, and its log read.
+- **Accounts**: add accounts (`a`) or log in again (enter). `b` backs everything up to a file, `B` restores one. Logging in hands the terminal to `postr auth` and comes back when it's done. The scheduler can be turned on and off here, and its log read.
 
 Nothing is sent without a review. Posting, uploading, scheduling, editing or deleting a video, replying, playlists and posting due jobs all stop on a screen showing exactly what goes where, with the text as it will be posted (LinkedIn tags highlighted). `d` there is a dry run: read-only checks of the login, files, Instagram's daily limit, the LinkedIn text and whether the scheduler is on. `e` goes back to edit.
 
 postr starts in **DRY RUN** mode (yellow badge in the header): enter on a review only runs the checks. `D` switches to **LIVE** (red badge) and back. The background scheduler isn't affected; anything already queued still goes out on time.
 
 A panel at the bottom lists every key for the tab you're on. `?` hides it when you know them. `S` schedules the folder you're in from any tab; run postr from the episode folder or its `reels/` folder, it finds the `upload.md` either way.
+
+The mouse works too: the wheel scrolls lists and menus, a click selects a row and a second click opens it, and tabs, accounts, week and calendar days, actions in a detail view and keys in the bottom panel are all clickable. Hold shift (option in some terminals) to select text the usual way.
 
 YouTube and Instagram show the selected post's thumbnail beside the list and in its detail view. kitty and Ghostty get the real image; other terminals get a blockier version drawn with coloured half blocks. `POSTR_IMAGES=kitty|blocks|off` overrides the guess (tmux defaults to blocks). Pictures are cached in your user cache folder and cleared after two weeks.
 
