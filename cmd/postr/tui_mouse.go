@@ -14,6 +14,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 var mouseAnsiRe = regexp.MustCompile(`\x1b\[[0-9;:?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b_[^\x1b]*\x1b\\`)
@@ -151,7 +152,8 @@ func (m *app) click(ms tea.Mouse) tea.Cmd {
 		i := ms.Y - (y + 3)
 		if i >= 0 && i < m.rowN {
 			idx := m.rowStart + i
-			if idx == m.sel[m.tab] {
+			m.hit = true
+			if idx == m.sel[m.tab] && !m.selectOnly {
 				return m.press("enter")
 			}
 			m.sel[m.tab] = idx
@@ -173,7 +175,8 @@ func (m *app) clickYT(ms tea.Mouse) tea.Cmd {
 	if row < 0 || row >= per || idx >= len(items) {
 		return nil
 	}
-	if idx == m.vlist.Index() {
+	m.hit = true
+	if idx == m.vlist.Index() && !m.selectOnly {
 		return m.press("enter")
 	}
 	m.vlist.Select(idx)
@@ -184,6 +187,7 @@ func (m *app) clickHome(ms tea.Mouse) (tea.Cmd, bool) {
 	if y, ok := m.at("week"); ok && ms.Y >= y && ms.Y < y+7 && m.weekW > 0 {
 		col := (ms.X - 1) / m.weekW
 		if col >= 0 && col < 7 {
+			m.hit = true
 			m.calDay = midnight(time.Now()).AddDate(0, 0, 7*m.weekOff+col)
 			m.openDay(byDay(m.timeline())[dayKey(m.calDay)])
 		}
@@ -194,7 +198,8 @@ func (m *app) clickHome(ms tea.Mouse) (tea.Cmd, bool) {
 		col := (ms.X - 1) / m.calCW
 		if row >= 0 && col >= 0 && col < 7 && row/m.calCH < m.calWeeks {
 			d := m.calStart.AddDate(0, 0, (row/m.calCH)*7+col)
-			if d.Equal(midnight(m.calDay)) {
+			m.hit = true
+			if d.Equal(midnight(m.calDay)) && !m.selectOnly {
 				m.openDay(byDay(m.timeline())[dayKey(d)])
 			} else {
 				m.calDay = d
@@ -233,4 +238,122 @@ func clickable(k string) bool {
 		return true
 	}
 	return len([]rune(k)) == 1
+}
+
+// --- right click ---
+
+// menuState is the right-click menu: the actions of whatever was under the
+// pointer, shown where it was clicked, over the current screen.
+type menuState struct {
+	on   bool
+	x, y int
+	sel  int
+}
+
+// contextMenu selects what's under the pointer, opens it the way enter
+// would, and if that gives a detail screen, shows its actions as a menu.
+func (m *app) contextMenu(ms tea.Mouse) tea.Cmd {
+	if m.scr != scrMain || ms.Y <= 2 {
+		return nil
+	}
+	m.hit, m.selectOnly = false, true
+	cmd := m.click(tea.Mouse{X: ms.X, Y: ms.Y, Button: tea.MouseLeft})
+	m.selectOnly = false
+	if m.scr == scrMain {
+		if !m.hit {
+			return cmd
+		}
+		cmd = tea.Batch(cmd, m.press("enter"))
+	}
+	if m.scr != scrDetail {
+		return cmd // enter went to a form or a task, which is fine too
+	}
+	m.scr = scrMain
+	m.menu = menuState{on: true, x: ms.X, y: ms.Y}
+	return cmd
+}
+
+func (m *app) menuItems() []string {
+	out := make([]string, len(m.det.actions))
+	for i, a := range m.det.actions {
+		if a == "Back" {
+			a = "Close"
+		}
+		out[i] = a
+	}
+	return out
+}
+
+func (m *app) menuRun(i int) tea.Cmd {
+	m.menu.on = false
+	acts := m.det.actions
+	if i < 0 || i >= len(acts) || acts[i] == "Back" || m.det.do == nil {
+		return nil
+	}
+	m.scr, m.dsel = scrDetail, i
+	return m.det.do(acts[i])
+}
+
+func (m *app) menuKey(k string) tea.Cmd {
+	n := len(m.det.actions)
+	switch k {
+	case "up", "k":
+		m.menu.sel = (m.menu.sel - 1 + n) % n
+	case "down", "j":
+		m.menu.sel = (m.menu.sel + 1) % n
+	case "enter":
+		return m.menuRun(m.menu.sel)
+	case "esc", "q":
+		m.menu.on = false
+	}
+	return nil
+}
+
+// menuBox draws the menu and says where it goes, kept on screen.
+func (m *app) menuBox() (string, int, int) {
+	items := m.menuItems()
+	w := lipgloss.Width(oneLine(m.det.title, 30))
+	for _, a := range items {
+		w = max(w, lipgloss.Width(a)+2)
+	}
+	var b strings.Builder
+	b.WriteString(m.st.muted.Render(oneLine(m.det.title, 30)) + "\n")
+	for i, a := range items {
+		row := lipgloss.NewStyle().Width(w).Render(" " + a)
+		if i == m.menu.sel {
+			row = lipgloss.NewStyle().Background(m.st.accentC).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Width(w).Render(" " + a)
+		}
+		b.WriteString(row + "\n")
+	}
+	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(m.st.accentC).
+		Background(m.st.bgC).Padding(0, 1).Render(strings.TrimRight(b.String(), "\n"))
+	x := min(m.menu.x, max(0, m.w-lipgloss.Width(box)))
+	y := min(m.menu.y, max(0, m.h-lipgloss.Height(box)))
+	return box, x, y
+}
+
+func (m *app) withMenu(screen string) string {
+	if !m.menu.on {
+		return screen
+	}
+	box, x, y := m.menuBox()
+	return lipgloss.NewCompositor(lipgloss.NewLayer(screen), lipgloss.NewLayer(box).X(x).Y(y).Z(1)).Render()
+}
+
+// menuClick runs the action clicked on; a click anywhere else closes the menu.
+func (m *app) menuClick(ms tea.Mouse) tea.Cmd {
+	box, x, y := m.menuBox()
+	i := ms.Y - y - 2 // border, then the title line
+	inside := ms.X >= x && ms.X < x+lipgloss.Width(box) && ms.Y >= y && ms.Y < y+lipgloss.Height(box)
+	if inside && ms.Button == tea.MouseLeft && i >= 0 && i < len(m.det.actions) {
+		return m.menuRun(i)
+	}
+	if inside {
+		return nil
+	}
+	m.menu.on = false
+	if ms.Button == tea.MouseRight {
+		return m.contextMenu(ms)
+	}
+	return nil
 }

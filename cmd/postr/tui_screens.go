@@ -472,21 +472,8 @@ func (m *app) jobDetail(j *queue.Job) {
 	if s.YouTube != nil {
 		body = append(body, "YouTube ("+s.YouTube.Account+"): "+s.YouTube.Title)
 	}
-	actions := []string{"Back"}
-	if j.Status != queue.Done {
-		actions = []string{"Cancel this post", "Back"}
-		if j.Status == queue.Failed || j.Attempts > 0 {
-			actions = []string{"Retry", "Cancel this post", "Back"}
-		}
-	}
-	m.openDetail(itemDetail{title: jobLabel(j), facts: facts, body: strings.Join(body, "\n\n---\n\n"), actions: actions,
-		do: func(a string) tea.Cmd {
-			m.scr = scrMain
-			if a == "Retry" {
-				return m.retryJob(j)
-			}
-			return m.cancelJob(j)
-		}})
+	m.openDetail(itemDetail{title: jobLabel(j), facts: facts, body: strings.Join(body, "\n\n---\n\n"), actions: jobActions(j),
+		do: func(a string) tea.Cmd { return m.jobAction(j, a) }})
 }
 
 func (m *app) cancelJob(j *queue.Job) tea.Cmd {

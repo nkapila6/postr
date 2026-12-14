@@ -96,9 +96,9 @@ Run `postr` with no arguments. Tabs along the top, switch with `1`-`6`, `tab`, o
 - **Home**: the next 7 days as a strip (`<` `>` for other weeks), then every account in one timeline, coming up first (scheduled videos, queued posts), then what went out, plus failures. `c` swaps the list for a month calendar: arrows pick a day, `<` `>` change month, enter lists that day's posts. `s` schedules the folder you're in, `n` starts a post anywhere.
 - **YouTube / Instagram / LinkedIn**: your accounts for that platform sit in a row under the tabs (`[` `]` or click to switch), with that account's posts below. Enter opens one.
   - YouTube: filter with `/`, `v` flips between all, scheduled and shorts. A video can be edited, published, rescheduled, captioned, thumbnailed, added to a playlist, deleted, and its comments read and replied to. `u` uploads, `s` stats, `p` playlists.
-  - Instagram: recent posts with likes and comments, and how much of the 50-a-day limit is used.
-  - LinkedIn: LinkedIn won't let apps read your own profile's posts, so this lists what postr posted (kept in `history.jsonl`). Company pages also show the page's posts. `d` deletes, `o` lists the pages you admin.
-- **Queue**: waiting, failed and sent Instagram/LinkedIn posts. Cancel, retry, post what's due now, or post a spec file.
+  - Instagram: what's queued in postr for that account on top (Instagram's API has no scheduled posts, so the app's own Scheduled list won't show them), then recent posts with likes and comments, and how much of the daily limit is used.
+  - LinkedIn: queued posts on top too. LinkedIn won't let apps read your own profile's posts, so this lists what postr posted (kept in `history.jsonl`). Company pages also show the page's posts. `d` deletes, `o` lists the pages you admin.
+- **Queue**: waiting, failed and sent Instagram/LinkedIn posts. Change a post's time, retry, cancel, or post it again (a copy at a new time, through the review). Also post what's due now, or a spec file.
 - **Accounts**: add accounts (`a`) or log in again (enter). `b` backs everything up to a file, `B` restores one. Logging in hands the terminal to `postr auth` and comes back when it's done. The scheduler can be turned on and off here, and its log read.
 
 Nothing is sent without a review. Posting, uploading, scheduling, editing or deleting a video, replying, playlists and posting due jobs all stop on a screen showing exactly what goes where, with the text as it will be posted (LinkedIn tags highlighted). `d` there is a dry run: read-only checks of the login, files, Instagram's daily limit, the LinkedIn text and whether the scheduler is on. `e` goes back to edit.
@@ -109,7 +109,7 @@ A panel at the bottom lists every key for the tab you're on. `?` hides it when y
 
 ![Home with the month calendar](assets/calendar.png)
 
-The mouse works too: the wheel scrolls lists and menus, a click selects a row and a second click opens it, and tabs, accounts, week and calendar days, actions in a detail view and keys in the bottom panel are all clickable. Hold shift (option in some terminals) to select text the usual way.
+The mouse works too: the wheel scrolls lists and menus, a click selects a row and a second click opens it, and tabs, accounts, week and calendar days, actions in a detail view and keys in the bottom panel are all clickable. Right-click a post for a menu of what you can do with it. Hold shift (option in some terminals) to select text the usual way.
 
 YouTube and Instagram show the selected post's thumbnail beside the list and in its detail view. kitty and Ghostty get the real image; other terminals get a blockier version drawn with coloured half blocks. `POSTR_IMAGES=kitty|blocks|off` overrides the guess (tmux defaults to blocks). Pictures are cached in your user cache folder and cleared after two weeks.
 

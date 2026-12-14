@@ -322,25 +322,35 @@ func (m *app) viewIG(mw, mh int) string {
 		head += "   " + s
 	}
 	media := m.igMedia[a.name]
-	if len(media) == 0 {
+	qd := m.queuedFor("instagram", a.name)
+	if len(qd) > 0 {
+		head += m.st.muted.Render(fmt.Sprintf("   %d queued in postr", len(qd)))
+	}
+	if len(media)+len(qd) == 0 {
 		return head + "\n\n" + m.st.muted.Render("No posts to show. n to post one.")
 	}
-	rows := make([][]string, len(media))
-	for i, x := range media {
+	var rows [][]string
+	for _, j := range qd {
+		rows = append(rows, []string{when(j.At), jobState(j), "", "", oneLine(jobText(j, "instagram"), 200)})
+	}
+	for _, x := range media {
 		t, _ := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp)
 		kind := strings.ToLower(or(x.Product, x.Type))
-		rows[i] = []string{when(t), kind, fmt.Sprint(x.Likes), fmt.Sprint(x.Comments), oneLine(x.Caption, 200)}
+		rows = append(rows, []string{when(t), kind, fmt.Sprint(x.Likes), fmt.Sprint(x.Comments), oneLine(x.Caption, 200)})
 	}
 	tw := mw - m.previewW(mw)
 	table := m.rowsView([]string{"WHEN", "TYPE", "LIKES", "COMMENTS", "CAPTION"}, rows, tw, mh-2,
 		func(r, c int) color.Color {
+			if r < len(qd) && (c == 0 || c == 1) {
+				return m.stateColor(jobState(qd[r]))
+			}
 			if c == 1 {
 				return m.st.igC
 			}
 			return nil
 		})
 	pic := ""
-	if i := m.sel[tabIG]; i < len(media) {
+	if i := m.sel[tabIG] - len(qd); i >= 0 && i < len(media) {
 		pic = m.thumbFor(media[i].Preview())
 	}
 	return head + "\n\n" + m.withPreview(table, pic, mw)
@@ -352,15 +362,18 @@ func (m *app) keyIG(key string) tea.Cmd {
 		return nil
 	}
 	media := m.igMedia[a.name]
-	if m.moveSel(key, len(media)) {
+	qd := m.queuedFor("instagram", a.name)
+	if m.moveSel(key, len(qd)+len(media)) {
 		return nil
 	}
 	switch key {
 	case "n":
 		return m.igForm(a.name)
 	case "enter":
-		if len(media) > 0 {
-			m.igDetail(a, media[m.sel[tabIG]])
+		if i := m.sel[tabIG]; i < len(qd) {
+			m.jobDetail(qd[i])
+		} else if i-len(qd) < len(media) {
+			m.igDetail(a, media[i-len(qd)])
 		}
 	}
 	return nil
@@ -453,18 +466,27 @@ func (m *app) viewLI(mw, mh int) string {
 		head += "\n" + m.st.muted.Render(n)
 	}
 	rows := m.liRows[a.name]
-	if len(rows) == 0 {
+	qd := m.queuedFor("linkedin", a.name)
+	if len(rows)+len(qd) == 0 {
 		return head + "\n\n" + m.st.muted.Render("Nothing yet. n to post.")
 	}
-	table := make([][]string, len(rows))
-	for i, r := range rows {
+	var table [][]string
+	for _, j := range qd {
+		table = append(table, []string{when(j.At), jobState(j), oneLine(jobText(j, "linkedin"), 200)})
+	}
+	for _, r := range rows {
 		from := "postr"
 		if r.fromPage {
 			from = "page"
 		}
-		table[i] = []string{when(r.at), from, oneLine(r.text, 200)}
+		table = append(table, []string{when(r.at), from, oneLine(r.text, 200)})
 	}
-	return head + "\n\n" + m.rowsView([]string{"WHEN", "FROM", "TEXT"}, table, mw, mh-3, nil)
+	return head + "\n\n" + m.rowsView([]string{"WHEN", "FROM", "TEXT"}, table, mw, mh-3, func(r, c int) color.Color {
+		if r < len(qd) && c < 2 {
+			return m.stateColor(jobState(qd[r]))
+		}
+		return nil
+	})
 }
 
 func (m *app) keyLI(key string) tea.Cmd {
@@ -473,9 +495,23 @@ func (m *app) keyLI(key string) tea.Cmd {
 		return nil
 	}
 	rows := m.liRows[a.name]
-	if m.moveSel(key, len(rows)) {
+	qd := m.queuedFor("linkedin", a.name)
+	if m.moveSel(key, len(qd)+len(rows)) {
 		return nil
 	}
+	i := m.sel[tabLI]
+	if i < len(qd) {
+		switch key {
+		case "enter":
+			m.jobDetail(qd[i])
+		case "d", "x":
+			return m.cancelJob(qd[i])
+		case "n":
+			return m.liForm(a.name)
+		}
+		return nil
+	}
+	i -= len(qd)
 	switch key {
 	case "n":
 		return m.liForm(a.name)
@@ -485,12 +521,12 @@ func (m *app) keyLI(key string) tea.Cmd {
 			return cmdLI(ctx, []string{"orgs", "-a", a.name})
 		}, nil)
 	case "enter":
-		if len(rows) > 0 {
-			m.liDetail(a, rows[m.sel[tabLI]])
+		if i < len(rows) {
+			m.liDetail(a, rows[i])
 		}
 	case "d", "x":
-		if len(rows) > 0 {
-			return m.liDelete(a, rows[m.sel[tabLI]])
+		if i < len(rows) {
+			return m.liDelete(a, rows[i])
 		}
 	}
 	return nil

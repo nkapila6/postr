@@ -136,6 +136,9 @@ type app struct {
 	calCW      int
 	calCH      int
 	calWeeks   int
+	menu       menuState
+	hit        bool // the last click landed on something
+	selectOnly bool // a click selects but doesn't open (right click)
 	rv         review
 
 	imgs    imgMode
@@ -354,8 +357,17 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
+		if m.menu.on {
+			return m, m.menuKey(msg.String())
+		}
 
 	case tea.MouseClickMsg:
+		if m.menu.on {
+			return m, m.menuClick(msg.Mouse())
+		}
+		if msg.Mouse().Button == tea.MouseRight {
+			return m, m.contextMenu(msg.Mouse())
+		}
 		return m, m.click(msg.Mouse())
 	case tea.MouseWheelMsg:
 		return m, m.wheel(msg.Mouse())
@@ -606,6 +618,7 @@ func (m *app) View() tea.View {
 	}
 	screen := lipgloss.JoinVertical(lipgloss.Left, append(parts, footer)...)
 	m.placeAnchors(screen)
+	screen = m.withMenu(screen)
 	v := tea.NewView(screen)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
