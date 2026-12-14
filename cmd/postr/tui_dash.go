@@ -194,7 +194,7 @@ func (m *app) dashCharts(mw int) string {
 		for k := range cnt {
 			keys = append(keys, k)
 		}
-		sort.Slice(keys, func(a, b int) bool { return cnt[keys[a]] > cnt[keys[b]] })
+		sort.Slice(keys, func(a, b int) bool { return rank(cnt[keys[a]], cnt[keys[b]], keys[a], keys[b]) })
 		var vals []float64
 		var roles []plot.Role
 		used := map[string]int{}
@@ -219,7 +219,7 @@ func (m *app) dashCharts(mw int) string {
 				top = append(top, p)
 			}
 		}
-		sort.Slice(top, func(a, b int) bool { return top[a].views > top[b].views })
+		sort.Slice(top, func(a, b int) bool { return rank(top[a].views, top[b].views, top[a].id, top[b].id) })
 		top = top[:min(h, len(top))]
 		g := plot.NewGrid(tw, h)
 		bw := min(16, tw/4)
@@ -318,7 +318,7 @@ func (m *app) dashReach(mw int) string {
 		for k := range m.astats.Traffic {
 			keys = append(keys, k)
 		}
-		sort.Slice(keys, func(a, b int) bool { return m.astats.Traffic[keys[a]] > m.astats.Traffic[keys[b]] })
+		sort.Slice(keys, func(a, b int) bool { return rank(m.astats.Traffic[keys[a]], m.astats.Traffic[keys[b]], keys[a], keys[b]) })
 		var vals []float64
 		var labels []string
 		for _, k := range keys {
@@ -340,7 +340,7 @@ func (m *app) dashReach(mw int) string {
 				keys = append(keys, k)
 			}
 		}
-		sort.Slice(keys, func(a, b int) bool { return vals[keys[a]] > vals[keys[b]] })
+		sort.Slice(keys, func(a, b int) bool { return rank(vals[keys[a]], vals[keys[b]], keys[a], keys[b]) })
 		listW := 32
 		mapW := min(72, left-listW-2)
 		// land in the muted text colour, so the map reads on dark themes
@@ -377,7 +377,7 @@ func (m *app) subsList(w, h int) string {
 			ids = append(ids, id)
 		}
 	}
-	sort.Slice(ids, func(a, b int) bool { return m.astats.Subs[ids[a]] > m.astats.Subs[ids[b]] })
+	sort.Slice(ids, func(a, b int) bool { return rank(m.astats.Subs[ids[a]], m.astats.Subs[ids[b]], ids[a], ids[b]) })
 	g := plot.NewGrid(w, h)
 	for i, id := range ids[:min(h, len(ids))] {
 		g.TextRight(4, i, signed(m.astats.Subs[id]), plot.Success, true)
@@ -427,7 +427,12 @@ func (m *app) dashActivity(mw int) string {
 	if mw-hw < 40 {
 		return heat
 	}
-	sort.Slice(next, func(a, b int) bool { return next[a].at.Before(next[b].at) })
+	sort.Slice(next, func(a, b int) bool {
+		if !next[a].at.Equal(next[b].at) {
+			return next[a].at.Before(next[b].at)
+		}
+		return next[a].account+next[a].title < next[b].account+next[b].title
+	})
 	var b strings.Builder
 	b.WriteString(m.st.section.Render("Up next") + m.st.muted.Render(fmt.Sprintf("   %d waiting, v for the full list", len(next))) + "\n")
 	w := mw - hw
@@ -485,4 +490,13 @@ func (m *app) dashBestTimes() string {
 		return ""
 	}
 	return m.st.section.Render("Best times") + m.st.muted.Render("   B for the weekday by hour map") + "\n" + strings.Join(lines, "\n")
+}
+
+// rank orders by value, biggest first, and by name on a tie. Map order is
+// random in Go, so without the tie-break equal entries swap on every redraw.
+func rank[T int | int64 | float64](va, vb T, ka, kb string) bool {
+	if va != vb {
+		return va > vb
+	}
+	return ka < kb
 }

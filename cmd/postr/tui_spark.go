@@ -109,7 +109,13 @@ func bestHours(points map[int][]int) []hourStat {
 		}
 		out = append(out, s)
 	}
-	sort.Slice(out, func(a, b int) bool { return out[a].total*out[b].posts > out[b].total*out[a].posts })
+	sort.Slice(out, func(a, b int) bool {
+		x, y := out[a].total*out[b].posts, out[b].total*out[a].posts
+		if x != y {
+			return x > y
+		}
+		return out[a].hour < out[b].hour
+	})
 	return out
 }
 
