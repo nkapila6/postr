@@ -84,3 +84,26 @@ func List(platform string) ([]Entry, error) {
 	sort.SliceStable(out, func(a, b int) bool { return out[a].At.After(out[b].At) })
 	return out, sc.Err()
 }
+
+// Gone returns "platform id" keys of posts marked deleted.
+func Gone() map[string]bool {
+	out := map[string]bool{}
+	p, err := path()
+	if err != nil {
+		return out
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var e Entry
+		if json.Unmarshal(sc.Bytes(), &e) == nil && e.Deleted {
+			out[e.Platform+" "+e.ID] = true
+		}
+	}
+	return out
+}

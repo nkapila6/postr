@@ -412,7 +412,7 @@ func (m *app) scheduleReview(slots []slot) review {
 					}
 				}
 			}
-			for _, d := range slotDupes(slots) {
+			for _, d := range slotDupes(ctx, slots) {
 				out = append(out, warn("duplicate? %s", d))
 			}
 			if missing > 0 {

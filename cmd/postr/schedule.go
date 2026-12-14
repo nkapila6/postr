@@ -196,7 +196,7 @@ func slotSpec(d dest, s slot) *post.Spec {
 }
 
 // slotDupes lists clips that are already queued or posted for the same account.
-func slotDupes(slots []slot) []string {
+func slotDupes(ctx context.Context, slots []slot) []string {
 	store, err := queue.Open()
 	if err != nil {
 		return nil
@@ -208,7 +208,7 @@ func slotDupes(slots []slot) []string {
 			if d.Platform == "youtube" {
 				continue // the folder log already covers YouTube
 			}
-			out = append(out, queue.Dupes(jobs, slotSpec(d, s), "")...)
+			out = append(out, liveDupes(ctx, jobs, slotSpec(d, s), "")...)
 		}
 	}
 	return out
@@ -233,7 +233,7 @@ func printSlots(slots []slot) {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%.60s\n", when, strings.Join(to, " "), filepath.Base(s.Item.File), title)
 	}
 	w.Flush()
-	if d := slotDupes(slots); len(d) > 0 {
+	if d := slotDupes(context.Background(), slots); len(d) > 0 {
 		fmt.Printf("\nlooks like some of these are already queued or posted:\n")
 		for _, l := range d {
 			fmt.Println("  " + l)

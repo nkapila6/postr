@@ -449,3 +449,15 @@ func (c *Client) Quota(ctx context.Context) (used, total int, err error) {
 	}
 	return r.Data[0].Usage, r.Data[0].Config.Total, nil
 }
+
+// Exists reports whether a media id is still up. Instagram answers code 100
+// for media that was deleted.
+func (c *Client) Exists(ctx context.Context, id string) (bool, error) {
+	var out struct{ ID string }
+	err := c.do(ctx, http.MethodGet, "/"+id, url.Values{"fields": {"id"}}, &out)
+	var ae *APIError
+	if errors.As(err, &ae) && ae.Code == 100 {
+		return false, nil
+	}
+	return err == nil, err
+}

@@ -140,14 +140,29 @@ func specTexts(s *post.Spec) map[string]string {
 	return out
 }
 
+// Hit is one possible duplicate. Platform and PostID name the live post it
+// points at, when there is one, so callers can check it's still up.
+type Hit struct {
+	Text, Platform, Account, PostID string
+}
+
 // Dupes looks for the same file or text already queued, or already posted,
 // to the same account. skip is a job id to ignore (the job being edited).
 func Dupes(jobs []*Job, s *post.Spec, skip string) []string {
 	var out []string
+	for _, h := range Hits(jobs, s, skip) {
+		out = append(out, h.Text)
+	}
+	return dedupe(out)
+}
+
+func Hits(jobs []*Job, s *post.Spec, skip string) []Hit {
+	var out []Hit
 	flagged := map[string]bool{}
 	media, texts := mediaKeys(s), specTexts(s)
+	gone := history.Gone()
 	for _, j := range jobs {
-		if j.ID == skip {
+		if j.ID == skip || deleted(j, gone) {
 			continue
 		}
 		jm, jt := mediaKeys(&j.Spec), specTexts(&j.Spec)
@@ -162,12 +177,16 @@ func Dupes(jobs []*Job, s *post.Spec, skip string) []string {
 			if hit == "" {
 				continue
 			}
+			platform, account, _ := strings.Cut(acct, ":")
+			h := Hit{Platform: platform, Account: account}
 			state := "already queued for " + j.At.Local().Format("Mon Jan 02 15:04")
 			if j.Status == Done {
 				state = "already posted " + j.At.Local().Format("Mon Jan 02")
+				h.PostID = j.Results[platform].ID
 			}
 			flagged[acct] = true
-			out = append(out, fmt.Sprintf("%s: %s %s (job %s)", acct, hit, state, j.ID))
+			h.Text = fmt.Sprintf("%s: %s %s (job %s)", acct, hit, state, j.ID)
+			out = append(out, h)
 		}
 	}
 	// posts made outside the queue only leave text behind
@@ -178,11 +197,12 @@ func Dupes(jobs []*Job, s *post.Spec, skip string) []string {
 			}
 			acct := e.Platform + ":" + e.Account
 			if t := texts[acct]; t != "" && !flagged[acct] && textKey(e.Text) == t {
-				out = append(out, fmt.Sprintf("%s: the same text was already posted %s", acct, e.At.Local().Format("Mon Jan 02")))
+				out = append(out, Hit{Platform: e.Platform, Account: e.Account, PostID: e.ID,
+					Text: fmt.Sprintf("%s: the same text was already posted %s", acct, e.At.Local().Format("Mon Jan 02"))})
 			}
 		}
 	}
-	return dedupe(out)
+	return out
 }
 
 func dedupe(in []string) []string {
@@ -195,4 +215,17 @@ func dedupe(in []string) []string {
 		}
 	}
 	return out
+}
+
+// deleted: a sent job whose posts were all deleted since doesn't count.
+func deleted(j *Job, gone map[string]bool) bool {
+	if j.Status != Done || len(j.Results) == 0 {
+		return false
+	}
+	for platform, r := range j.Results {
+		if r.ID == "" || !gone[platform+" "+r.ID] {
+			return false
+		}
+	}
+	return true
 }

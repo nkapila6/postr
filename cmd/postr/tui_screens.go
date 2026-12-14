@@ -360,19 +360,19 @@ func specChecks(ctx context.Context, s *post.Spec, at *time.Time) []check {
 	if y := s.YouTube; y != nil {
 		out = append(out, loginCheck(ctx, "youtube", y.Account)...)
 	}
-	out = append(out, dupeChecks(s, "")...)
+	out = append(out, dupeChecks(ctx, s, "")...)
 	return append(out, whenCheck(at))
 }
 
 // dupeChecks warns about posting the same thing twice, and about paused accounts.
-func dupeChecks(s *post.Spec, skip string) []check {
+func dupeChecks(ctx context.Context, s *post.Spec, skip string) []check {
 	var out []check
 	store, err := queue.Open()
 	if err != nil {
 		return nil
 	}
 	jobs, _ := store.List()
-	for _, d := range queue.Dupes(jobs, s, skip) {
+	for _, d := range liveDupes(ctx, jobs, s, skip) {
 		out = append(out, warn("duplicate? %s", d))
 	}
 	paused, _ := queue.Paused()

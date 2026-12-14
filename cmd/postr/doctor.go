@@ -85,7 +85,7 @@ func doctorChecks(ctx context.Context, online bool) []check {
 		if j.Status != queue.Pending {
 			continue
 		}
-		for _, d := range queue.Dupes(jobs, &j.Spec, j.ID) {
+		for _, d := range liveDupes(ctx, jobs, &j.Spec, j.ID) {
 			if !seen[d] {
 				seen[d] = true
 				out = append(out, warn("duplicate? job %s and %s", j.ID, d))

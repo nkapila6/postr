@@ -302,3 +302,13 @@ func (c *Client) waitReady(ctx context.Context, path string) error {
 		}
 	}
 }
+
+// Exists reports whether a post is still up.
+func (c *Client) Exists(ctx context.Context, postURN string) (bool, error) {
+	_, err := c.call(ctx, http.MethodGet, "/posts/"+urn(postURN), "", nil, nil)
+	var ae *APIError
+	if errors.As(err, &ae) && (ae.Status == 404 || ae.Status == 410) {
+		return false, nil
+	}
+	return err == nil, err
+}
