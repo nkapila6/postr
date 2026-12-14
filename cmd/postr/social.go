@@ -33,7 +33,8 @@ func authInstagram(ctx context.Context, account, token string) error {
 		token = strings.TrimSpace(line)
 	case token == "" && isTTY():
 		// read without echo so the token never lands on screen or in shell history
-		fmt.Fprint(os.Stderr, "Paste the token from Meta's app dashboard (Instagram > API setup > Generate token): ")
+		fmt.Fprint(os.Stderr, "Get a token at developers.facebook.com > My Apps > your app > Instagram (left sidebar) >\n"+
+			"API setup with Unified login > Generate token next to the account. Paste it here (hidden): ")
 		stty("-echo")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		stty("echo")
