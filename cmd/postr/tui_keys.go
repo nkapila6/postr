@@ -23,17 +23,20 @@ func (m *app) tabKeys() []kb {
 	case tabQueue:
 		return []kb{{"enter", "open post"}, {"space", "mark"}, {"*", "mark the account's posts"}, {"U", "clear marks"},
 			{"m", "move marked"}, {"x", "cancel marked"}, {"c", "change time"}, {"t", "retry"}, {"p", "post again"},
-			{"P", "pause/resume account"}, {"ctrl+z", "undo"}, {"g", "post what's due now"}, {"f", "post a spec file"}}
+			{"P", "pause/resume account"}, {"A", "line up with other platform"}, {"ctrl+z", "undo"}, {"g", "post what's due now"}, {"f", "post a spec file"}}
 	case tabAccounts:
 		return []kb{{"a", "add account"}, {"enter", "log in again"}, {"i", "scheduler on"},
 			{"u", "scheduler off"}, {"g", "post what's due now"}, {"l", "scheduler log"},
 			{"p", "pause/resume account"}, {"b", "back up to a file"}, {"B", "restore a backup"}}
 	}
+	if m.homeLanes {
+		return []kb{{"arrows", "move"}, {"< >", "week"}, {"t", "today"}, {"enter", "open"}, {"L", "back"}, {"c", "month calendar"}}
+	}
 	if m.homeCal {
 		return []kb{{"arrows", "move day"}, {"< >", "month"}, {"t", "today"}, {"enter", "open the day"},
 			{"c", "back to the list"}, {"n", "new post"}}
 	}
-	return []kb{{"enter", "open item"}, {"s", "schedule this folder"}, {"e", "edit upload.md"}, {"n", "new post"}, {"c", "month calendar"},
+	return []kb{{"enter", "open item"}, {"s", "schedule this folder"}, {"e", "edit upload.md"}, {"F", "fill empty days"}, {"C", "comments inbox"}, {"n", "new post"}, {"c", "month calendar"}, {"L", "lanes"}, {"H", "activity heatmap"},
 		{"< >", "week"}, {"t", "this week"}}
 }
 

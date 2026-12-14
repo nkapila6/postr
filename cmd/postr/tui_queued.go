@@ -107,7 +107,7 @@ func (m *app) postAgain(j *queue.Job) tea.Cmd {
 		spec.At = &t
 		facts := []string{m.fact("when", whenText(&t)), m.fact("to", strings.Join(spec.Targets, ", ")), m.fact("copy of", j.ID)}
 		return m.review(review{
-			title: "Queue again: " + jobLabel(j), facts: facts, body: jobText(j, spec.Targets[0]), back: scrMain,
+			title: "Queue again: " + jobLabel(j), facts: facts, body: jobText(j, spec.Targets[0]), spec: &spec, back: scrMain,
 			edit: func() tea.Cmd { return m.postAgain(j) },
 			dry:  func(ctx context.Context) []check { return specChecks(ctx, &spec, &t) },
 			send: func() tea.Cmd {

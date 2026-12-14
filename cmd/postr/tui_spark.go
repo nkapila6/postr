@@ -151,9 +151,47 @@ func (m *app) bestTimesView() {
 		write("Instagram "+acc, "likes", pts)
 	}
 	m.openDetail(itemDetail{
-		title: "Best times to post",
-		facts: []string{m.st.muted.Render("Average views or likes by the hour a post went out, your time. Posts under 2 days old are left out; they're still growing.")},
-		body:  strings.TrimRight(b.String(), "\n"),
+		title:   "Best times to post",
+		facts:   []string{m.st.muted.Render("Average views or likes by the hour a post went out, your time. Posts under 2 days old are left out; they're still growing.")},
+		body:    strings.TrimRight(b.String(), "\n"),
+		raw:     true,
 		actions: []string{"Back"},
 	})
+}
+
+// growth draws a post's numbers over time as a small bar chart, one column
+// per snapshot, plus a line saying how much it grew.
+func (m *app) growth(platform, id, what string) []string {
+	rows := statSeries(platform, id)
+	val := func(r statRow) int {
+		if what == "views" {
+			return int(r.Views)
+		}
+		return int(r.Likes)
+	}
+	if len(rows) < 2 {
+		return []string{m.st.muted.Render(what + " over time: postr starts drawing this once it has seen the post on two different days")}
+	}
+	vs := make([]int, len(rows))
+	top := 1
+	for i, r := range rows {
+		vs[i] = val(r)
+		top = max(top, vs[i])
+	}
+	const h = 4
+	bars := []rune(" ▁▂▃▄▅▆▇█")
+	var lines []string
+	for row := h - 1; row >= 0; row-- {
+		var b strings.Builder
+		for _, v := range vs[max(0, len(vs)-60):] {
+			// eighths of a cell, filled from the bottom row up
+			fill := v*h*8/top - row*8
+			b.WriteRune(bars[min(8, max(0, fill))])
+		}
+		lines = append(lines, "  "+m.st.accent.Render(b.String()))
+	}
+	first, last := rows[0], rows[len(rows)-1]
+	lines = append(lines, m.st.muted.Render(fmt.Sprintf("  %s %s -> %s: %d -> %d (+%d)", what,
+		first.At.Local().Format("Jan 02"), last.At.Local().Format("Jan 02"), val(first), val(last), val(last)-val(first))))
+	return lines
 }

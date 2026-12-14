@@ -22,6 +22,15 @@ func (m *app) selectedURL() string {
 	i := m.sel[m.tab]
 	switch m.tab {
 	case tabHome:
+		if l := &m.lanes; m.homeLanes && l.row < len(l.accts) {
+			its := laneCells(m.timeline())[l.accts[l.row]][dayKey(l.first.AddDate(0, 0, l.col))]
+			for _, it := range its {
+				if it.url != "" {
+					return it.url
+				}
+			}
+			return ""
+		}
 		if items := m.timeline(); !m.homeCal && i < len(items) {
 			return items[i].url
 		}

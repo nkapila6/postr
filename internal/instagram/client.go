@@ -461,3 +461,25 @@ func (c *Client) Exists(ctx context.Context, id string) (bool, error) {
 	}
 	return err == nil, err
 }
+
+type Comment struct {
+	ID        string `json:"id"`
+	Text      string `json:"text"`
+	Username  string `json:"username"`
+	Timestamp string `json:"timestamp"`
+}
+
+// Comments returns a post's top-level comments.
+func (c *Client) Comments(ctx context.Context, mediaID string, n int) ([]Comment, error) {
+	var r struct {
+		Data []Comment `json:"data"`
+	}
+	err := c.do(ctx, http.MethodGet, "/"+mediaID+"/comments",
+		url.Values{"fields": {"id,text,username,timestamp"}, "limit": {fmt.Sprint(n)}}, &r)
+	return r.Data, err
+}
+
+// Reply answers a comment.
+func (c *Client) Reply(ctx context.Context, commentID, text string) error {
+	return c.do(ctx, http.MethodPost, "/"+commentID+"/replies", url.Values{"message": {text}}, nil)
+}

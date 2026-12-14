@@ -45,6 +45,7 @@ type review struct {
 	facts []string // what goes where, one line each
 	body  string   // the text exactly as it will be sent
 	view  func(w int) string
+	spec  *post.Spec // set for a single post: shown as phone previews
 	send  func() tea.Cmd
 	dry   func(ctx context.Context) []check
 	edit  func() tea.Cmd
@@ -113,6 +114,23 @@ func (m *app) updateReview(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *app) viewReview(mw int) string {
 	r := m.rv
+	// phone previews sit on the right when there's room, under everything when not
+	phones := ""
+	if r.spec != nil {
+		phones = m.phones(r.spec, max(phoneW+4, mw/2))
+	}
+	if phones != "" {
+		r.body = ""
+		if pw := lipgloss.Width(phones); mw-pw >= 60 {
+			left := lipgloss.NewStyle().Width(mw - pw - 2).Render(m.reviewText(r, mw-pw-2))
+			return lipgloss.JoinHorizontal(lipgloss.Top, left, "  ", phones)
+		}
+		return m.reviewText(r, mw) + "\n" + phones
+	}
+	return m.reviewText(r, mw)
+}
+
+func (m *app) reviewText(r review, mw int) string {
 	var b strings.Builder
 	b.WriteString(m.st.section.Render(r.title) + "\n\n")
 	for _, f := range r.facts {

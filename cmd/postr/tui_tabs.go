@@ -303,6 +303,9 @@ func (m *app) openVideo(v youtube.Video) {
 	if len(v.Tags) > 0 {
 		body += "\n\ntags: " + strings.Join(v.Tags, ", ")
 	}
+	if !v.Scheduled() {
+		facts = append(facts, m.growth("youtube", v.ID, "views")...)
+	}
 	m.openDetail(itemDetail{thumb: v.Thumbnail, title: v.Title, facts: facts, body: body, actions: videoActions, do: m.videoAction})
 }
 
@@ -387,10 +390,10 @@ func (m *app) igDetail(a acct, x instagram.Media) {
 	m.openDetail(itemDetail{
 		thumb: x.Preview(),
 		title: oneLine(or(first, "Instagram post"), 80),
-		facts: []string{
+		facts: append([]string{
 			m.st.dot("instagram") + " " + a.who + m.st.muted.Render("   "+strings.ToLower(or(x.Product, x.Type))+"   posted "+when(t)),
 			m.st.muted.Render(fmt.Sprintf("%d likes   %d comments   ", x.Likes, x.Comments)) + x.Permalink,
-		},
+		}, m.growth("instagram", x.ID, "likes")...),
 		body:    x.Caption,
 		actions: []string{"Back"},
 		do:      func(string) tea.Cmd { return nil },

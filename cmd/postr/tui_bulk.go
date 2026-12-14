@@ -267,3 +267,56 @@ func (m *app) editUpload() tea.Cmd {
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// alignForm moves the marked (or selected) posts to the day the same clip
+// goes out on another account, keeping each post's time of day.
+func (m *app) alignForm() tea.Cmd {
+	js := m.targets()
+	if len(js) == 0 {
+		return nil
+	}
+	self := map[string]bool{}
+	for _, j := range js {
+		for _, a := range j.Accounts() {
+			p, _, _ := strings.Cut(a, ":")
+			self[p] = true
+		}
+	}
+	var opts []huh.Option[string]
+	for _, a := range accounts() {
+		if !self[a.platform] {
+			key := a.platform + ":" + a.name
+			opts = append(opts, huh.NewOption(accountLabel(key), key))
+		}
+	}
+	if len(opts) == 0 {
+		m.flash = "no other platform to line up with"
+		return nil
+	}
+	to := opts[0].Value
+	return m.showForm(fmt.Sprintf("Line up %d post(s)", len(js)), scrMain, func() tea.Cmd {
+		store, err := queue.Open()
+		if err != nil {
+			m.flash = err.Error()
+			return nil
+		}
+		all, _ := store.List()
+		plan := alignPlan(all, js, to)
+		if len(plan) == 0 {
+			m.flash = "nothing to move: none of these clips go out on " + accountLabel(to) + " on another day"
+			return nil
+		}
+		note := ""
+		for _, a := range js[0].Accounts() {
+			if d := sameDay(all, plan, a); len(d) > 0 {
+				note = "; busier than usual on " + strings.Join(d, ", ")
+			}
+		}
+		m.marked = nil
+		return m.queueEdit(fmt.Sprintf("lined up %d post(s) with %s%s", len(plan), accountLabel(to), note), func(s *queue.Store) error {
+			return applyAlign(s, plan)
+		})
+	}, huh.NewGroup(huh.NewSelect[string]().Title("Line up with").
+		Description("Each post moves to the day its clip goes out there, at its own time of day. Posts with no match stay put. ctrl+z undoes it.").
+		Options(opts...).Value(&to)))
+}

@@ -5,62 +5,86 @@
 ![Home with the week strip and everything queued](assets/home.png)
 ![The month calendar](assets/calendar.png)
 
-I cut a podcast into a pile of short clips every week and got tired of uploading each one three times. postr takes a folder of clips and posts them to YouTube, Instagram and LinkedIn on a schedule, with the right text for each. It handles several accounts per platform, so a personal channel, a podcast and a company page can live side by side.
+I cut a podcast into a pile of short clips every week and got tired of uploading each one three times. postr takes a folder of clips and posts them to YouTube, Instagram and LinkedIn on a schedule, with the right text for each. Several accounts per platform are fine.
 
-It's one Go binary. The API clients are plain standard library; the terminal app uses Charm's Bubble Tea, Lip Gloss and Huh.
+One Go binary. API clients are plain standard library, the app is Bubble Tea, Lip Gloss and Huh.
 
 ```sh
 go install github.com/nkapila6/postr/cmd/postr@latest
+postr daemon install   # once, so queued posts go out on time
+postr                  # the app
 ```
 
-## How it posts
+## How posting works
 
-YouTube has real scheduling, so postr uploads right away as private with a publish time and YouTube does the rest. Instagram and LinkedIn don't, so those posts sit in a local queue and a small background service sends them on time. Turn it on once with `postr daemon install`. It starts at login, catches up on anything missed while the laptop slept, and sends a desktop notification when something goes out or fails (`POSTR_NOTIFY=off` to mute). Each morning it also runs a quick offline check and only notifies you if something needs a look.
+| Platform | How it's scheduled | Needs your Mac on? |
+|---|---|---|
+| YouTube | uploaded right away as private, YouTube publishes it at the time | no |
+| Instagram | waits in postr's queue, the scheduler sends it | yes |
+| LinkedIn | waits in postr's queue, the scheduler sends it | yes |
 
-## Logging in
+The scheduler starts at login, catches up after sleep, and notifies you when something goes out or fails. It also:
+- checks things over each morning and only pings you if something's off
+- sends a short "your week" summary on Sunday evening
 
-Tokens live in the macOS Keychain. `~/.config/postr` only keeps the account list.
-
-**YouTube.** Make a Google Cloud project, enable YouTube Data API v3, create a *Desktop app* OAuth client and save its JSON as `~/.config/postr/client_secret.json`. Add yourself as a test user, then `postr auth youtube --account podcast`.
-
-**Instagram.** You need a public Creator or Business account and a Meta app (type Business) with the Instagram product. Newer apps only offer *API setup with Unified login*: the app has to sit in a business portfolio, you add your account as an Instagram Tester and accept the invite, and generate a token from a configuration with content publishing (pick "never" for expiry if offered, postr can't renew those). Older apps can use *Instagram login*, whose 60-day tokens postr renews itself. Either way, `postr auth instagram --account podcast` asks for the token without echoing it.
-
-Instagram fetches media from a URL rather than taking an upload, so for anything Meta's direct upload can't take, postr serves the file through a short-lived [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/). That needs `cloudflared`, no account.
-
-**LinkedIn.** For your profile, create an app with *Share on LinkedIn* and *Sign In with OpenID Connect*, add `http://localhost:8723/callback` as a redirect URL, set `POSTR_LINKEDIN_CLIENT_ID` and `POSTR_LINKEDIN_CLIENT_SECRET`, and run `postr auth linkedin --account me`. A company page needs a second app with the Community Management API, which LinkedIn reviews first. Use the `POSTR_LINKEDIN_ORG_*` variables and `--org`. Logins last 60 days and postr warns you before they run out.
-
-Tag people or pages in LinkedIn posts with `@[Exact Name](urn:li:organization:12345)`. A page's number is in its admin URL.
+Nothing posts without a review screen first. postr starts in **DRY RUN** (enter only runs checks), `D` switches to **LIVE**.
 
 ## The app
 
-Run `postr` with no arguments. Six tabs: Home, YouTube, Instagram, LinkedIn, Queue and Accounts.
+Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The keys for each sit at the bottom.
 
-- **Home** shows the week ahead, then every account's posts in one list. `c` flips to a month calendar. Opening a day shows its posts as cards with their pictures. `e` opens the folder's `upload.md` in your editor.
-- **The platform tabs** list each account's posts, with anything waiting in postr's queue on top. Instagram's own app won't show those as scheduled, because the API can't schedule.
-- **Queue** holds every waiting, failed or sent post. You can change a post's time, retry it, cancel it, or post it again. Mark several with space (or `*` for all of one account's) and move or cancel them together. `P` pauses an account: its posts stay queued but nothing goes out until you resume it, with the option to push them all back by however long it was paused. ctrl+z undoes the last queue change, but never brings back a post that has gone out since.
-- **Accounts** is where you add accounts, log in again, back up, and turn the scheduler on or off.
+**Home views**
 
-The keys for the current tab sit in a panel at the bottom (`?` hides it). `:` or ctrl+k searches across posts, accounts and actions, including "best times to post", which ranks the hours your posts did best at. `w` opens the selected post in your browser. `S` schedules the folder you started postr in.
+| Key | View |
+|---|---|
+| | week strip and every post in one list |
+| `c` | month calendar, enter on a day shows its posts as picture cards |
+| `L` | lanes: one row per account, one column per day |
+| `H` | activity heatmap for the last 6 months |
+| `C` | comments from every account, enter to reply |
 
-The mouse works everywhere:
-- click to select, click again to open
-- right-click a post for its actions
-- scroll with the wheel
-- drag a queued post onto another day to move it (it keeps its time of day)
+**Handy keys**
 
-Nothing goes out without a review screen showing exactly what will be posted where. The review warns if the same clip or text is already queued or posted to that account. postr starts in **DRY RUN**, where enter only runs read-only checks (logins, files, limits). `D` switches to **LIVE**. Queued posts go out on time either way.
+| Key | Does |
+|---|---|
+| `:` or ctrl+k | search posts, accounts and actions |
+| `w` | open the post in your browser |
+| `S` | schedule the folder you're in |
+| `F` | fill empty days with clips not posted yet |
+| `e` | edit `upload.md` in your editor |
+| ctrl+z | undo the last queue change |
 
-Thumbnails show next to the list. kitty and Ghostty get real images and other terminals get half blocks; `POSTR_IMAGES=kitty|blocks|off` overrides that. Queued videos get a frame grabbed with ffmpeg if you have it.
+**Queue**
+- `c` change time, `t` retry, `p` post again, `x` cancel
+- space marks posts, `*` marks all of one account's, `m` moves them by `1d`, `-12h`...
+- `A` lines posts up with the same clip on another platform
+- `P` pauses an account, nothing of it goes out until you resume
+
+**Mouse:** click to select, click again to open, right-click for actions, drag a queued post to another day.
+
+## What the review checks
+
+| Check | Example |
+|---|---|
+| logins and limits | Instagram has 86 of 100 posts left today |
+| files | video found, 6.0 MB |
+| duplicates | same clip already posted to this account, checked against what's actually live |
+| captions | YouTube title over 70 characters, more than 5 Instagram hashtags, leftover `{{` or `TODO` |
+| spacing | same clip on YouTube 6 days away from Instagram |
+| paused accounts | this one waits until you resume |
+
+It also shows a phone-style preview, cut where each app cuts it.
+
+`postr doctor` runs the same kind of checks over everything at once.
 
 ## Scheduling a folder
 
 ```sh
 cd ep04
-postr schedule --to yt,ig,li --dry-run
-postr schedule --to yt,ig --start "tomorrow 18:00" --every 12h --yt podcast --ig podcast
+postr schedule --to yt,ig --start "tomorrow 18:00" --every 24h --yt podcast --ig podcast --dry-run
 ```
 
-postr picks up the videos in the folder (or its `reels/`, `shorts/` or `videos/`) and reads their text from an `upload.md` next to them, one section per file:
+postr finds the videos (in the folder or its `reels/`, `shorts/`, `videos/`) and reads their text from `upload.md`:
 
 ````md
 ### clip-1.mp4
@@ -81,6 +105,7 @@ Caption for Instagram.
 ```
 
 **Collaborators:** guesthandle
+**First comment:** link in bio
 
 **LinkedIn**
 
@@ -89,31 +114,57 @@ A longer post for LinkedIn.
 ```
 ````
 
-The hashtags at the end of the description become YouTube tags. Add a `**First comment:** ...` line to have postr comment on the Instagram post right after it goes up (links, extra hashtags). A missing Instagram block falls back to the YouTube description, and LinkedIn falls back to Instagram. A `postr.json` with the same fields works too. With neither, titles come from file names. postr keeps track of what went where in `postr-*.json` files in the folder, so running it again only picks up what's left.
+- hashtags at the end of the description become YouTube tags
+- missing Instagram text falls back to the YouTube description, LinkedIn falls back to Instagram
+- what went where is logged in `postr-*.json` next to the clips, so a rerun only picks up what's left
+- times: `now`, `18:00`, `tomorrow 9am`, `2026-12-20 18:00`. Gaps: `90m`, `12h`, `2d`
 
-Times can be `now`, `18:00`, `tomorrow 9am` or `2026-12-20 18:00`. Gaps can be `90m`, `12h` or `2d`.
+## Logging in
 
-## Everything else
+Tokens go in the macOS Keychain.
+
+| Platform | What you need | Command |
+|---|---|---|
+| YouTube | Google Cloud project with YouTube Data API v3, a *Desktop app* OAuth client saved as `~/.config/postr/client_secret.json`, yourself as test user | `postr auth youtube --account podcast` |
+| Instagram | Creator or Business account, a Meta Business app with the Instagram product, a token with content publishing | `postr auth instagram --account podcast` |
+| LinkedIn profile | app with *Share on LinkedIn* and *Sign In with OpenID Connect*, redirect `http://localhost:8723/callback`, `POSTR_LINKEDIN_CLIENT_ID` / `_SECRET` | `postr auth linkedin --account me` |
+| LinkedIn page | a second app with the Community Management API (LinkedIn reviews it), `POSTR_LINKEDIN_ORG_*` | `postr auth linkedin --org` |
+
+- Instagram pulls media from a URL. When direct upload can't take a file, postr serves it through a short-lived Cloudflare quick tunnel, so install `cloudflared` (no account needed).
+- LinkedIn logins last 60 days, postr warns before they run out.
+- Tag on LinkedIn with `@[Exact Name](urn:li:organization:12345)`.
+
+## Command line
 
 ```sh
-postr ig post clip.mp4 --caption-file caption.txt --collab guest --at "tomorrow 18:00"
+postr ig post clip.mp4 --caption-file caption.txt --at "tomorrow 18:00"
 postr li post demo.mp4 --text-file post.txt -a mycompany
 postr yt upload clip.mp4 --title "..." --at "tomorrow 18:00"
-postr yt list --scheduled
-postr yt publish VIDEO --at "tomorrow 10:00"
-postr backup export ~/postr.backup
 postr queue move --account ig:podcast --after "dec 20" --by 1d
-postr queue pause ig:podcast            # and: resume ig:podcast --shift
-postr doctor                            # logins, scheduler, tools, limits, failures, duplicates
+postr queue align ig:podcast --to yt:podcast
+postr queue pause ig:podcast            # resume ig:podcast --shift
+postr doctor
+postr summary
+postr backup export ~/postr.backup
 ```
 
-`postr help` lists the rest. Add `-a NAME` when you have more than one account on a platform.
+`postr help` has the rest. Add `-a NAME` when a platform has more than one account.
 
-`postr backup export` writes your logins, the YouTube client file, the queue and history into one file, encrypted with a passphrase (AES-256-GCM, PBKDF2 with 600k rounds). `postr backup import` sets them up on another machine. It leaves the queue out unless you pass `--with-queue`, because two machines running the scheduler would post everything twice. The file can post as you, so keep it somewhere safe.
+**Backups** hold your logins, the queue and history, encrypted with a passphrase (AES-256-GCM). `import` leaves the queue out unless you pass `--with-queue`, since two machines running the scheduler would post everything twice.
+
+## Settings
+
+| Variable | Does |
+|---|---|
+| `POSTR_THEME` | `default`, `catppuccin`, `gruvbox`, `nord`, `mono` |
+| `POSTR_IMAGES` | `kitty`, `blocks` or `off` (kitty and Ghostty get real images) |
+| `POSTR_NOTIFY` | `off` mutes desktop notifications |
+| `POSTR_HOME` | where postr keeps its files, default `~/.config/postr` |
 
 ## Limits
 
-- YouTube: 10,000 quota units a day. An upload costs about 100. If you run out, run it again tomorrow and it carries on.
-- Instagram: the daily post limit applies per account (`postr ig quota`). Reels can be up to 15 minutes.
-- LinkedIn: MP4 videos up to 30 minutes.
-- Custom YouTube thumbnails need a phone-verified channel.
+| Platform | Limit |
+|---|---|
+| YouTube | 10,000 quota units a day, an upload is about 100. Custom thumbnails need a verified channel |
+| Instagram | 100 posts a day per account, Reels up to 15 minutes, 5 hashtags |
+| LinkedIn | MP4 up to 30 minutes |

@@ -63,6 +63,8 @@ const usage = `postr - schedule posts to YouTube, Instagram and LinkedIn from th
   postr queue move ID... --by 1d             or --account ig:NAME [--after WHEN] --by -12h
   postr queue pause|resume ig:NAME [--shift] hold an account's posts; --shift pushes them back on resume
   postr doctor                               logins, scheduler, tools, limits and failures at a glance
+  postr summary                              the last 7 days: posts, views and likes gained, best post
+  postr queue align ig:NAME --to yt:NAME     move posts to the day the same clip goes out elsewhere
   postr run [--once] [--every 30s]          the scheduler, in the foreground
   postr daemon install|uninstall|status     the scheduler at login (macOS)
   postr post FILE [--now] [--dry-run]       publish a JSON post spec (several platforms at once)
@@ -139,6 +141,8 @@ func dispatch(ctx context.Context, args []string) error {
 		return cmdBackup(rest)
 	case "doctor":
 		return cmdDoctor(ctx)
+	case "summary":
+		return cmdSummary()
 	case "li":
 		return cmdLI(ctx, rest)
 	case "help", "-h", "--help":

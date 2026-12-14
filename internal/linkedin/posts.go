@@ -15,6 +15,8 @@ import (
 
 	"github.com/nkapila6/postr/internal/oauth"
 	"github.com/nkapila6/postr/internal/post"
+
+	"github.com/nkapila6/postr/internal/progress"
 )
 
 // Publisher picks the right login per post. With "account" set, that saved login
@@ -226,11 +228,13 @@ func (c *Client) uploadVideo(ctx context.Context, owner, path string) (string, e
 	// LinkedIn decides the part boundaries (~4 MB each); we just follow them
 	parts := init.Value.Instructions
 	etags := make([]string, len(parts))
+	progress.Start("LinkedIn: "+filepath.Base(path), st.Size())
+	defer progress.Finish()
 	for i, p := range parts {
 		n := p.LastByte - p.FirstByte + 1
 		var etag string
 		for attempt := 1; ; attempt++ {
-			etag, err = c.put(ctx, c.raw, p.UploadURL, io.NewSectionReader(f, p.FirstByte, n), n)
+			etag, err = c.put(ctx, c.raw, p.UploadURL, &progress.Reader{R: io.NewSectionReader(f, p.FirstByte, n), Base: p.FirstByte}, n)
 			if err == nil || attempt == 3 || ctx.Err() != nil {
 				break
 			}

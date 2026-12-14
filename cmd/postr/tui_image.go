@@ -29,6 +29,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/nkapila6/postr/internal/post"
 	"github.com/nkapila6/postr/internal/queue"
 )
 
@@ -334,6 +335,8 @@ func (m *app) wantThumbs() tea.Cmd {
 		urls = append(urls, m.det.thumb)
 	case m.scr == scrDay:
 		urls = m.dayThumbs()
+	case m.scr == scrReview:
+		urls = m.reviewThumbs()
 	case m.scr != scrMain:
 	case m.tab == tabYT:
 		items := m.vlist.VisibleItems()
@@ -421,7 +424,12 @@ func jobThumb(j *queue.Job) string {
 	case s.Instagram != nil:
 		media = s.Instagram.Media
 	case s.LinkedIn != nil:
-		media = s.LinkedIn.Media
+		media = or(s.LinkedIn.Media, s.Media)
+	case s.YouTube != nil:
+		media = or(s.YouTube.Media, s.Media)
+	}
+	if media == post.NoMedia {
+		return ""
 	}
 	if media == "" || strings.Contains(media, "://") {
 		return media

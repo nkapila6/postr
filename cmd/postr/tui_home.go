@@ -136,7 +136,8 @@ type tlItem struct {
 	at                       time.Time
 	platform, account, state string
 	title, stats, url        string
-	thumb                    string // picture key for thumbFor
+	thumb                    string     // picture key for thumbFor
+	score                    int        // views (YouTube) or likes (Instagram)
 	job                      *queue.Job // set for queued posts, which can be dragged
 	open                     func()
 }
@@ -155,7 +156,7 @@ func (m *app) timeline() []tlItem {
 		for _, v := range vids {
 			v, acc := v, acc
 			it := tlItem{platform: "youtube", account: acc, title: v.Title, url: "https://youtu.be/" + v.ID, thumb: v.Thumbnail,
-				stats: fmt.Sprintf("%d views", v.Views), state: v.Privacy}
+				stats: fmt.Sprintf("%d views", v.Views), state: v.Privacy, score: int(v.Views)}
 			if v.Scheduled() {
 				it.state = "scheduled"
 				it.at, _ = time.Parse(time.RFC3339, v.PublishAt)
@@ -178,7 +179,7 @@ func (m *app) timeline() []tlItem {
 			t, _ := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp)
 			first, _, _ := strings.Cut(x.Caption, "\n")
 			add(tlItem{at: t, platform: "instagram", account: acc, state: "posted", title: first, url: x.Permalink, thumb: x.Preview(),
-				stats: fmt.Sprintf("%d likes", x.Likes), open: func() { m.igDetail(a, x) }})
+				stats: fmt.Sprintf("%d likes", x.Likes), score: int(x.Likes), open: func() { m.igDetail(a, x) }})
 		}
 	}
 	for acc, rows := range m.liRows {
@@ -285,6 +286,9 @@ func (m *app) viewHome(mw, mh int) string {
 
 	items := m.timeline()
 	days := byDay(items)
+	if m.homeLanes {
+		return b.String() + m.lanesView(items, mw, mh-6)
+	}
 	if m.homeCal {
 		return b.String() + m.monthGrid(days, mw, mh-6)
 	}
@@ -347,8 +351,19 @@ func (m *app) viewHome(mw, mh int) string {
 func (m *app) keyHome(key string) tea.Cmd {
 	items := m.timeline()
 	if key == "c" {
-		m.homeCal = !m.homeCal
+		m.homeCal, m.homeLanes = !m.homeCal, false
 		return nil
+	}
+	if key == "H" {
+		m.heatView()
+		return nil
+	}
+	if key == "L" {
+		m.homeLanes = !m.homeLanes
+		return nil
+	}
+	if m.homeLanes {
+		return m.keyLanes(key, items)
 	}
 	if m.homeCal {
 		if cmd, used := m.keyCalendar(key, byDay(items)); used {
@@ -370,6 +385,10 @@ func (m *app) keyHome(key string) tea.Cmd {
 		return nil
 	case "e":
 		return m.editUpload()
+	case "F":
+		return m.gapsForm()
+	case "C":
+		return m.openInbox()
 	case "s":
 		return m.scheduleForm()
 	case "n":
@@ -383,7 +402,7 @@ func (m *app) keyHome(key string) tea.Cmd {
 }
 
 // progress draws a small bar of done/total.
-func progress(done, total, width int, on, off color.Color) string {
+func progressBar(done, total, width int, on, off color.Color) string {
 	if total <= 0 {
 		return strings.Repeat(" ", width)
 	}

@@ -19,6 +19,8 @@ import (
 	"github.com/nkapila6/postr/internal/oauth"
 	"github.com/nkapila6/postr/internal/post"
 	"github.com/nkapila6/postr/internal/tunnel"
+
+	"github.com/nkapila6/postr/internal/progress"
 )
 
 // Publisher routes queued posts to the account named in instagram.account.
@@ -192,7 +194,9 @@ func (c *Client) directUpload(ctx context.Context, path string, params url.Value
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sess.URI, f)
+	progress.Start("Instagram: "+filepath.Base(path), st.Size())
+	defer progress.Finish()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sess.URI, &progress.Reader{R: f})
 	if err != nil {
 		return "", err
 	}

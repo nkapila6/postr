@@ -150,9 +150,18 @@ func planFolder(dir string, dests []dest, only string) ([]slot, string, error) {
 	if err != nil {
 		return nil, src, err
 	}
-	logs := map[dest]map[string]folder.Posted{}
-	for _, d := range dests {
-		logs[d] = folder.ReadLog(dir, d.logKey())
+	// the log lives next to the clips, so ep04 and ep04/reels read the same one
+	type logKey struct {
+		dir string
+		d   dest
+	}
+	logs := map[logKey]map[string]folder.Posted{}
+	logFor := func(it folder.Item, d dest) map[string]folder.Posted {
+		k := logKey{clipDir(dir, it), d}
+		if logs[k] == nil {
+			logs[k] = folder.ReadLog(k.dir, d.logKey())
+		}
+		return logs[k]
 	}
 	var out []slot
 	for _, it := range items {
@@ -165,7 +174,7 @@ func planFolder(dir string, dests []dest, only string) ([]slot, string, error) {
 		}
 		var need []dest
 		for _, d := range dests {
-			if _, done := logs[d][it.File]; done {
+			if _, done := logFor(it, d)[it.File]; done {
 				continue
 			}
 			if d.Platform == "youtube" && it.Title == "" {
@@ -180,6 +189,15 @@ func planFolder(dir string, dests []dest, only string) ([]slot, string, error) {
 	return out, src, nil
 }
 
+// clipDir is where an item's folder log lives: next to its video, whichever
+// folder postr was started in.
+func clipDir(dir string, it folder.Item) string {
+	if it.Path != "" {
+		return filepath.Dir(it.Path)
+	}
+	return dir
+}
+
 func slotSpec(d dest, s slot) *post.Spec {
 	spec := &post.Spec{Targets: []string{d.Platform}}
 	switch d.Platform {
@@ -190,7 +208,8 @@ func slotSpec(d dest, s slot) *post.Spec {
 		spec.LinkedIn = &post.LinkedInOpts{Account: d.Account, Media: s.Item.Path,
 			Text: s.Item.Post(), Visibility: "PUBLIC"}
 	case "youtube":
-		spec.YouTube = &post.YouTubeOpts{Account: d.Account, Media: s.Item.Path, Title: s.Item.Title}
+		spec.YouTube = &post.YouTubeOpts{Account: d.Account, Media: s.Item.Path, Title: s.Item.Title,
+			Description: s.Item.Description, Tags: s.Item.Tags}
 	}
 	return spec
 }
@@ -239,6 +258,12 @@ func printSlots(slots []slot) {
 			fmt.Println("  " + l)
 		}
 	}
+	if notes := slotNotes(slots); len(notes) > 0 {
+		fmt.Printf("\nworth a look before posting:\n")
+		for _, c := range notes {
+			fmt.Println("  " + c.text)
+		}
+	}
 }
 
 // runSlots uploads YouTube now (YouTube publishes at the slot by itself) and puts
@@ -258,9 +283,10 @@ func runSlots(ctx context.Context, dir string, slots []slot) error {
 			if err != nil {
 				return fmt.Errorf("%s %s: %w (everything before it is saved; rerun to continue)", d.short(), s.Item.File, err)
 			}
-			log := folder.ReadLog(dir, d.logKey())
+			ld := clipDir(dir, s.Item)
+			log := folder.ReadLog(ld, d.logKey())
 			log[s.Item.File] = rec
-			if err := folder.WriteLog(dir, d.logKey(), log); err != nil {
+			if err := folder.WriteLog(ld, d.logKey(), log); err != nil {
 				return err
 			}
 			if rec.URL == "" {

@@ -69,8 +69,32 @@ func (m *app) palEntries() []palEntry {
 		palEntry{"action", "Switch DRY RUN / LIVE", func() tea.Cmd { return m.press("D") }},
 		palEntry{"action", "Show or hide the key panel", func() tea.Cmd { return m.press("?") }},
 		palEntry{"action", "Best times to post", func() tea.Cmd { m.bestTimesView(); return nil }},
+		palEntry{"action", "Activity heatmap", func() tea.Cmd { m.heatView(); return nil }},
+		palEntry{"action", "Lanes: every account by day", func() tea.Cmd { m.tab, m.scr, m.homeLanes = tabHome, scrMain, true; return nil }},
 		palEntry{"action", "Edit upload.md", func() tea.Cmd { return m.editUpload() }},
+		palEntry{"action", "Comments inbox: every account", func() tea.Cmd { return m.openInbox() }},
+		palEntry{"action", "This week's summary", func() tea.Cmd {
+			var fresh []statRow
+			for acc, vs := range m.ytVids {
+				fresh = append(fresh, ytStatRows(acc, vs)...)
+			}
+			for acc, ms := range m.igMedia {
+				fresh = append(fresh, igStatRows(acc, ms)...)
+			}
+			_, m.flash = weekSummary(fresh)
+			return nil
+		}},
+		palEntry{"action", "Fill the gaps: empty days get clips not posted yet", func() tea.Cmd { return m.gapsForm() }},
 	)
+	for _, t := range themeOrder {
+		t := t
+		e = append(e, palEntry{"theme", "Theme: " + t + " (this run; POSTR_THEME=" + t + " keeps it)", func() tea.Cmd {
+			theme = t
+			m.st = newStyles(m.st.dark)
+			m.flash = "theme " + t
+			return nil
+		}})
+	}
 	for _, p := range []string{"youtube", "instagram", "linkedin"} {
 		for i, a := range m.platformAccounts(p) {
 			p, i := p, i
@@ -167,7 +191,7 @@ func (m *app) palBox() (string, int, int, int) {
 		label := oneLine(e.label, w-19)
 		row := " " + kind + " " + label
 		if i == m.pal.sel {
-			row = lipgloss.NewStyle().Background(m.st.accentC).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).
+			row = lipgloss.NewStyle().Background(m.st.accentC).Foreground(m.st.onAccentC).Bold(true).
 				Width(w).Render(fmt.Sprintf(" %-16s %s", oneLine(e.kind, 16), label))
 		}
 		b.WriteString(row + "\n")

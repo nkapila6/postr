@@ -17,6 +17,7 @@ import (
 	"github.com/nkapila6/postr/internal/linkedin"
 	"github.com/nkapila6/postr/internal/oauth"
 	"github.com/nkapila6/postr/internal/post"
+	"github.com/nkapila6/postr/internal/progress"
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
@@ -92,6 +93,9 @@ func (m *app) viewTask() string {
 	switch {
 	case m.running:
 		status = m.spin.View() + " " + m.st.h1.Render(m.task)
+		if bar := m.uploadBar(60); bar != "" {
+			status += "\n\n" + bar
+		}
 	case m.taskErr != nil:
 		mw, _ := m.mainSize()
 		status = m.st.bad.Render("x ") + m.st.h1.Render(m.task) + "\n\n" + m.st.bad.Render(wrap(m.taskErr.Error(), max(30, mw-4)))
@@ -415,6 +419,7 @@ func (m *app) scheduleReview(slots []slot) review {
 			for _, d := range slotDupes(ctx, slots) {
 				out = append(out, warn("duplicate? %s", d))
 			}
+			out = append(out, slotNotes(slots)...)
 			if missing > 0 {
 				out = append(out, bad("%d of %d video files not found next to the upload.md", missing, len(slots)))
 			} else {
@@ -479,7 +484,7 @@ func (m *app) igForm(pre string) tea.Cmd {
 				facts = append(facts, m.fact("collabs", "@"+strings.Join(g.Collaborators, ", @")))
 			}
 			return m.review(review{
-				title: "Post to Instagram", facts: facts, body: g.Caption, back: scrMain, edit: show,
+				title: "Post to Instagram", facts: facts, body: g.Caption, spec: s, back: scrMain, edit: show,
 				send: func() tea.Cmd {
 					return m.run("Posting to Instagram "+acc, scrMain, func() error { return submit(m.ctx, s) }, func() tea.Cmd {
 						return tea.Batch(loadJobs, m.loadAcc(m.findAcct("instagram", acc), true))
@@ -551,7 +556,7 @@ func (m *app) liForm(pre string) tea.Cmd {
 				facts = append(facts, m.fact("media", filepath.Base(l.Media)))
 			}
 			return m.review(review{
-				title: "Post to LinkedIn", facts: facts, body: l.Text, back: scrMain, edit: show,
+				title: "Post to LinkedIn", facts: facts, body: l.Text, spec: s, back: scrMain, edit: show,
 				send: func() tea.Cmd {
 					return m.run("Posting to LinkedIn as "+acc, scrMain, func() error { return submit(m.ctx, s) }, func() tea.Cmd {
 						return tea.Batch(loadJobs, m.loadAcc(m.findAcct("linkedin", acc), true))
@@ -646,6 +651,7 @@ func (m *app) uploadForm() tea.Cmd {
 					facts: []string{m.fact("channel", yt.Account), m.fact("file", filepath.Base(p)), m.fact("title", it.Title),
 						m.fact("visibility", vis)},
 					body: body, back: scrMain, edit: show,
+					spec: &post.Spec{Targets: []string{"youtube"}, YouTube: &post.YouTubeOpts{Title: it.Title, Media: p, Account: yt.Account}},
 					send: func() tea.Cmd {
 						return m.run("Uploading "+filepath.Base(p), scrMain, func() error {
 							res, err := uploadItem(m.ctx, yt, it, at)
@@ -680,4 +686,27 @@ func (m *app) uploadForm() tea.Cmd {
 		}
 		return show()
 	})
+}
+
+// uploadBar shows the upload in flight: a bar, how much, how fast, how long.
+func (m *app) uploadBar(w int) string {
+	p, ok := progress.Get()
+	if !ok || p.Total == 0 {
+		return ""
+	}
+	w = min(50, max(10, w))
+	pct := float64(p.Done) / float64(p.Total)
+	el := time.Since(p.Start).Seconds()
+	line := fmt.Sprintf("%3.0f%%  %.1f of %.1f MB", pct*100, float64(p.Done)/1e6, float64(p.Total)/1e6)
+	if el > 1 && p.Done > 0 {
+		rate := float64(p.Done) / el
+		left := time.Duration(float64(p.Total-p.Done)/rate) * time.Second
+		line += fmt.Sprintf("   %.1f MB/s", rate/1e6)
+		if p.Done < p.Total {
+			line += "   about " + left.Round(time.Second).String() + " left"
+		} else {
+			line += "   waiting for the platform to process it"
+		}
+	}
+	return m.st.muted.Render(p.Label) + "\n" + progressBar(int(p.Done/1024), int(p.Total/1024), w, m.st.accentC, m.st.lineC) + "\n" + m.st.muted.Render(line)
 }

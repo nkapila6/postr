@@ -63,7 +63,7 @@ func (m *app) weekStrip(days map[string][]tlItem, mw int) string {
 		hs := m.st.muted.Bold(true)
 		border := m.st.lineC
 		if k == today {
-			hs = lipgloss.NewStyle().Background(m.st.accentC).Foreground(lipgloss.Color("#FFFFFF")).Bold(true)
+			hs = lipgloss.NewStyle().Background(m.st.accentC).Foreground(m.st.onAccentC).Bold(true)
 			border = m.st.accentC
 		}
 		// wide boxes get one line per post, narrow ones two (time, then title)
@@ -202,4 +202,3 @@ func (m *app) keyCalendar(key string, days map[string][]tlItem) (tea.Cmd, bool) 
 	}
 	return nil, true
 }
-

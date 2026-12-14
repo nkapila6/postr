@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nkapila6/postr/internal/progress"
 )
 
 // 8 MiB. Chunks must be multiples of 256 KiB; bigger means fewer round trips,
@@ -44,6 +46,8 @@ func (c *Client) Upload(ctx context.Context, path string, meta any) (string, err
 	if err != nil {
 		return "", err
 	}
+	progress.Start("YouTube: "+filepath.Base(path), size)
+	defer progress.Finish()
 
 	var offset int64
 	retries := 0
@@ -133,7 +137,7 @@ func (c *Client) startSession(ctx context.Context, path string, size int64, meta
 
 func (c *Client) putChunk(ctx context.Context, session string, f *os.File, start, end, size int64) (*http.Response, error) {
 	// SectionReader reads a byte range without loading the whole file into memory
-	body := io.NewSectionReader(f, start, end-start+1)
+	body := &progress.Reader{R: io.NewSectionReader(f, start, end-start+1), Base: start}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, session, body)
 	if err != nil {
 		return nil, err

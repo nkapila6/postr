@@ -449,3 +449,43 @@ func (c *Client) AddToPlaylist(ctx context.Context, playlistID, videoID string) 
 	}
 	return c.call(ctx, http.MethodPost, apiBase+"/playlistItems?part=snippet", body, nil)
 }
+
+// ChannelComment is a top-level comment anywhere on a channel.
+type ChannelComment struct {
+	Comment
+	VideoID string
+}
+
+// ChannelComments returns the newest top-level comments across all of a
+// channel's videos in one call.
+func (c *Client) ChannelComments(ctx context.Context, channelID string, n int) ([]ChannelComment, error) {
+	q := url.Values{"part": {"snippet"}, "allThreadsRelatedToChannelId": {channelID}, "maxResults": {fmt.Sprint(min(n, 100))},
+		"order": {"time"}, "textFormat": {"plainText"}}
+	var r struct {
+		Items []struct {
+			ID      string `json:"id"`
+			Snippet struct {
+				VideoID string `json:"videoId"`
+				Replies int64  `json:"totalReplyCount"`
+				Top     struct {
+					Snippet struct {
+						Author    string `json:"authorDisplayName"`
+						Text      string `json:"textDisplay"`
+						Likes     int64  `json:"likeCount"`
+						Published string `json:"publishedAt"`
+					} `json:"snippet"`
+				} `json:"topLevelComment"`
+			} `json:"snippet"`
+		} `json:"items"`
+	}
+	if err := c.call(ctx, http.MethodGet, apiBase+"/commentThreads?"+q.Encode(), nil, &r); err != nil {
+		return nil, err
+	}
+	var out []ChannelComment
+	for _, it := range r.Items {
+		s := it.Snippet.Top.Snippet
+		out = append(out, ChannelComment{Comment{ID: it.ID, Author: s.Author, Text: s.Text, Published: s.Published,
+			Likes: s.Likes, Replies: it.Snippet.Replies}, it.Snippet.VideoID})
+	}
+	return out, nil
+}

@@ -229,3 +229,12 @@ func deleted(j *Job, gone map[string]bool) bool {
 	}
 	return true
 }
+
+// MediaKeys maps "platform:account" to the clip a spec posts there, as
+// parent folder plus file name.
+func MediaKeys(s *post.Spec) map[string]string { return mediaKeys(s) }
+
+// Live reports whether a job still counts: pending, or sent and not deleted since.
+func Live(j *Job, gone map[string]bool) bool {
+	return j.Status == Pending || (j.Status == Done && !deleted(j, gone))
+}

@@ -120,6 +120,8 @@ func (m *app) click(ms tea.Mouse) tea.Cmd {
 		return m.clickDetail(ms)
 	case scrDay:
 		return m.clickDay(ms)
+	case scrInbox:
+		return m.clickInbox(ms)
 	case scrMain:
 	default:
 		return nil
@@ -195,6 +197,9 @@ func (m *app) clickYT(ms tea.Mouse) tea.Cmd {
 }
 
 func (m *app) clickHome(ms tea.Mouse) (tea.Cmd, bool) {
+	if m.homeLanes {
+		return m.clickLanes(ms), true
+	}
 	if y, ok := m.at("week"); ok && ms.Y >= y && ms.Y < y+7 && m.weekW > 0 {
 		col := (ms.X - 1) / m.weekW
 		if col >= 0 && col < 7 {
@@ -336,7 +341,7 @@ func (m *app) menuBox() (string, int, int) {
 	for i, a := range items {
 		row := lipgloss.NewStyle().Width(w).Render(" " + a)
 		if i == m.menu.sel {
-			row = lipgloss.NewStyle().Background(m.st.accentC).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Width(w).Render(" " + a)
+			row = lipgloss.NewStyle().Background(m.st.accentC).Foreground(m.st.onAccentC).Bold(true).Width(w).Render(" " + a)
 		}
 		b.WriteString(row + "\n")
 	}

@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
+	"github.com/nkapila6/postr/internal/history"
 	"github.com/nkapila6/postr/internal/queue"
 )
 
@@ -80,6 +82,29 @@ func doctorChecks(ctx context.Context, online bool) []check {
 	if overdue > 0 {
 		out = append(out, bad("%d post(s) are overdue by 15+ minutes; is the scheduler running and online?", overdue))
 	}
+	gone := history.Gone()
+	apart, captions := map[string]int{}, map[string]int{}
+	for _, j := range jobs {
+		if j.Status != queue.Pending {
+			continue
+		}
+		for _, f := range farTwins(&j.Spec, j.At, jobs, gone) {
+			apart[accountLabel(f.acct)+" and "+accountLabel(f.twin.acct)]++
+		}
+		for _, c := range captionChecks(&j.Spec) {
+			if c.lv == lvBad {
+				out = append(out, bad("job %s: %s", j.ID[:8], c.text))
+			} else if c.lv == lvWarn {
+				captions[countRe.ReplaceAllString(c.text, "")]++
+			}
+		}
+	}
+	for pair, n := range apart {
+		out = append(out, warn("%d queued post(s) are 3+ days apart from the same clip between %s: postr queue align", n, pair))
+	}
+	for text, n := range captions {
+		out = append(out, warn("%d queued post(s): %s", n, text))
+	}
 	seen := map[string]bool{}
 	for _, j := range jobs {
 		if j.Status != queue.Pending {
@@ -94,6 +119,8 @@ func doctorChecks(ctx context.Context, online bool) []check {
 	}
 	return out
 }
+
+var countRe = regexp.MustCompile(` \(\d+\)$`)
 
 func cmdDoctor(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -121,11 +148,17 @@ func cmdDoctor(ctx context.Context) error {
 // notification only when something needs attention. It stays offline so it
 // can't spend quota or trip rate limits.
 func morningCheck(ctx context.Context, notify func(title, msg string)) {
-	last := ""
+	last, lastWeek := "", ""
 	for {
 		now := time.Now()
+		// Sunday evening: how the week went
+		if _, wk := now.ISOWeek(); now.Weekday() == time.Sunday && now.Hour() >= 18 && fmt.Sprint(wk) != lastWeek {
+			lastWeek = fmt.Sprint(wk)
+			notify(weekSummary(snapshotAll(ctx)))
+		}
 		if day := now.Format("2006-01-02"); now.Hour() >= 9 && day != last {
 			last = day
+			snapshotAll(ctx)
 			var lines []string
 			for _, c := range doctorChecks(ctx, false) {
 				if c.lv == lvBad || (c.lv == lvWarn && strings.Contains(c.text, "duplicate")) {

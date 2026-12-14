@@ -2,6 +2,7 @@ package main
 
 import (
 	"image/color"
+	"os"
 	"regexp"
 	"strings"
 
@@ -24,28 +25,80 @@ type styles struct {
 	huh                          huh.Theme
 
 	accentC, mutedC, lineC, bgC color.Color
-	okC, warnC, badC            color.Color
+	okC, warnC, badC, onAccentC color.Color
 	ytC, igC, liC               color.Color
 }
 
+// themePalette is one theme: each colour as {light, dark}.
+type themePalette struct {	accent, muted, line, fg, bg, ok, warn, bad, yt, ig, li, onAccent [2]string
+}
+
+var themes = map[string]themePalette{
+	"default": {
+		accent: [2]string{"#6D28D9", "#A78BFA"}, muted: [2]string{"#6B7280", "#8B949E"}, line: [2]string{"#D0D7DE", "#30363D"},
+		fg: [2]string{"#1F2328", "#E6EDF3"}, bg: [2]string{"#FFFFFF", "#0D1117"},
+		ok: [2]string{"#1A7F37", "#3FB950"}, warn: [2]string{"#9A6700", "#D29922"}, bad: [2]string{"#CF222E", "#F85149"},
+		yt: [2]string{"#CC0000", "#FF4E45"}, ig: [2]string{"#C13584", "#F56EB3"}, li: [2]string{"#0A66C2", "#4C9AFF"},
+		onAccent: [2]string{"#FFFFFF", "#FFFFFF"},
+	},
+	// Latte for light terminals, Mocha for dark
+	"catppuccin": {
+		accent: [2]string{"#8839EF", "#CBA6F7"}, muted: [2]string{"#6C6F85", "#A6ADC8"}, line: [2]string{"#CCD0DA", "#45475A"},
+		fg: [2]string{"#4C4F69", "#CDD6F4"}, bg: [2]string{"#EFF1F5", "#1E1E2E"},
+		ok: [2]string{"#40A02B", "#A6E3A1"}, warn: [2]string{"#DF8E1D", "#F9E2AF"}, bad: [2]string{"#D20F39", "#F38BA8"},
+		yt: [2]string{"#E64553", "#EBA0AC"}, ig: [2]string{"#EA76CB", "#F5C2E7"}, li: [2]string{"#1E66F5", "#89B4FA"},
+		onAccent: [2]string{"#EFF1F5", "#1E1E2E"},
+	},
+	"gruvbox": {
+		accent: [2]string{"#AF3A03", "#FE8019"}, muted: [2]string{"#7C6F64", "#A89984"}, line: [2]string{"#D5C4A1", "#504945"},
+		fg: [2]string{"#3C3836", "#EBDBB2"}, bg: [2]string{"#FBF1C7", "#282828"},
+		ok: [2]string{"#79740E", "#B8BB26"}, warn: [2]string{"#B57614", "#FABD2F"}, bad: [2]string{"#9D0006", "#FB4934"},
+		yt: [2]string{"#CC241D", "#FB4934"}, ig: [2]string{"#B16286", "#D3869B"}, li: [2]string{"#076678", "#83A598"},
+		onAccent: [2]string{"#FBF1C7", "#282828"},
+	},
+	"nord": {
+		accent: [2]string{"#5E81AC", "#88C0D0"}, muted: [2]string{"#4C566A", "#7B88A1"}, line: [2]string{"#D8DEE9", "#3B4252"},
+		fg: [2]string{"#2E3440", "#ECEFF4"}, bg: [2]string{"#ECEFF4", "#2E3440"},
+		ok: [2]string{"#5B7A3E", "#A3BE8C"}, warn: [2]string{"#B5872E", "#EBCB8B"}, bad: [2]string{"#BF616A", "#BF616A"},
+		yt: [2]string{"#BF616A", "#D08770"}, ig: [2]string{"#B48EAD", "#B48EAD"}, li: [2]string{"#5E81AC", "#81A1C1"},
+		onAccent: [2]string{"#ECEFF4", "#2E3440"},
+	},
+	// greys, with colour only where it means something
+	"mono": {
+		accent: [2]string{"#111111", "#EEEEEE"}, muted: [2]string{"#777777", "#888888"}, line: [2]string{"#CCCCCC", "#333333"},
+		fg: [2]string{"#111111", "#EEEEEE"}, bg: [2]string{"#FFFFFF", "#000000"},
+		ok: [2]string{"#1A7F37", "#3FB950"}, warn: [2]string{"#9A6700", "#D29922"}, bad: [2]string{"#CF222E", "#F85149"},
+		yt: [2]string{"#555555", "#BBBBBB"}, ig: [2]string{"#555555", "#BBBBBB"}, li: [2]string{"#555555", "#BBBBBB"},
+		onAccent: [2]string{"#FFFFFF", "#000000"},
+	},
+}
+
+var themeOrder = []string{"default", "catppuccin", "gruvbox", "nord", "mono"}
+
+// theme is picked with POSTR_THEME, or from the command palette for this run.
+var theme = func() string {
+	if t := os.Getenv("POSTR_THEME"); themes[t].accent[0] != "" {
+		return t
+	}
+	return "default"
+}()
+
 func newStyles(dark bool) styles {
 	ld := lipgloss.LightDark(dark)
-	accent := ld(lipgloss.Color("#6D28D9"), lipgloss.Color("#A78BFA"))
-	muted := ld(lipgloss.Color("#6B7280"), lipgloss.Color("#8B949E"))
-	line := ld(lipgloss.Color("#D0D7DE"), lipgloss.Color("#30363D"))
-	fg := ld(lipgloss.Color("#1F2328"), lipgloss.Color("#E6EDF3"))
-	okC := ld(lipgloss.Color("#1A7F37"), lipgloss.Color("#3FB950"))
-	warnC := ld(lipgloss.Color("#9A6700"), lipgloss.Color("#D29922"))
-	badC := ld(lipgloss.Color("#CF222E"), lipgloss.Color("#F85149"))
+	p := themes[theme]
+	c := func(v [2]string) color.Color { return ld(lipgloss.Color(v[0]), lipgloss.Color(v[1])) }
+	accent, muted, line, fg := c(p.accent), c(p.muted), c(p.line), c(p.fg)
+	okC, warnC, badC := c(p.ok), c(p.warn), c(p.bad)
+	onAccent := c(p.onAccent)
 	return styles{
 		accentC: accent, mutedC: muted, lineC: line,
-		bgC: ld(lipgloss.Color("#FFFFFF"), lipgloss.Color("#0D1117")),
+		bgC: c(p.bg), onAccentC: onAccent,
 		okC: okC, warnC: warnC, badC: badC,
-		ytC:        ld(lipgloss.Color("#CC0000"), lipgloss.Color("#FF4E45")),
-		igC:        ld(lipgloss.Color("#C13584"), lipgloss.Color("#F56EB3")),
-		liC:        ld(lipgloss.Color("#0A66C2"), lipgloss.Color("#4C9AFF")),
+		ytC:        c(p.yt),
+		igC:        c(p.ig),
+		liC:        c(p.li),
 		dark:       dark,
-		title:      lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(accent).Padding(0, 1),
+		title:      lipgloss.NewStyle().Bold(true).Foreground(onAccent).Background(accent).Padding(0, 1),
 		h1:         lipgloss.NewStyle().Bold(true).Foreground(fg),
 		section:    lipgloss.NewStyle().Bold(true).Foreground(accent),
 		muted:      lipgloss.NewStyle().Foreground(muted),
@@ -55,9 +108,9 @@ func newStyles(dark bool) styles {
 		card:       lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(line).Padding(0, 2),
 		box:        lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(line).Padding(0, 1),
 		flash:      lipgloss.NewStyle().Foreground(accent).Bold(true),
-		warn:       lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#9A6700"), lipgloss.Color("#D29922"))),
-		ok:         lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#1A7F37"), lipgloss.Color("#3FB950"))).Bold(true),
-		bad:        lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#CF222E"), lipgloss.Color("#F85149"))).Bold(true),
+		warn:       lipgloss.NewStyle().Foreground(warnC),
+		ok:         lipgloss.NewStyle().Foreground(okC).Bold(true),
+		bad:        lipgloss.NewStyle().Foreground(badC).Bold(true),
 		border:     lipgloss.NewStyle().Foreground(line),
 		headerCell: lipgloss.NewStyle().Foreground(muted).Bold(true).Padding(0, 1),
 		huh:        huh.ThemeFunc(postrTheme),
@@ -189,9 +242,9 @@ func jobLabel(j *queue.Job) string {
 func postrTheme(dark bool) *huh.Styles {
 	t := huh.ThemeBase(dark)
 	ld := lipgloss.LightDark(dark)
-	accent := ld(lipgloss.Color("#6D28D9"), lipgloss.Color("#A78BFA"))
-	muted := ld(lipgloss.Color("#6B7280"), lipgloss.Color("#8B949E"))
-	line := ld(lipgloss.Color("#D0D7DE"), lipgloss.Color("#30363D"))
+	p := themes[theme]
+	c := func(v [2]string) color.Color { return ld(lipgloss.Color(v[0]), lipgloss.Color(v[1])) }
+	accent, muted, line := c(p.accent), c(p.muted), c(p.line)
 	f := &t.Focused
 	f.Base = f.Base.BorderForeground(accent)
 	f.Title = f.Title.Foreground(accent).Bold(true)
@@ -203,7 +256,7 @@ func postrTheme(dark bool) *huh.Styles {
 	f.SelectedPrefix = f.SelectedPrefix.Foreground(accent)
 	f.NextIndicator = f.NextIndicator.Foreground(accent)
 	f.PrevIndicator = f.PrevIndicator.Foreground(accent)
-	f.FocusedButton = f.FocusedButton.Foreground(lipgloss.Color("#FFFFFF")).Background(accent)
+	f.FocusedButton = f.FocusedButton.Foreground(c(p.onAccent)).Background(accent)
 	f.TextInput.Cursor = f.TextInput.Cursor.Foreground(accent)
 	f.TextInput.Prompt = f.TextInput.Prompt.Foreground(accent)
 	t.Blurred = t.Focused

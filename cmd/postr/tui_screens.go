@@ -361,6 +361,12 @@ func specChecks(ctx context.Context, s *post.Spec, at *time.Time) []check {
 		out = append(out, loginCheck(ctx, "youtube", y.Account)...)
 	}
 	out = append(out, dupeChecks(ctx, s, "")...)
+	out = append(out, captionChecks(s)...)
+	when := time.Now()
+	if at != nil {
+		when = *at
+	}
+	out = append(out, spacingChecks(s, when)...)
 	return append(out, whenCheck(at))
 }
 
@@ -508,6 +514,8 @@ func (m *app) keyQueue(key string) tea.Cmd {
 		m.marked = nil
 	case "m":
 		return m.moveForm()
+	case "A":
+		return m.alignForm()
 	case "P":
 		if j != nil && len(j.Accounts()) > 0 {
 			return m.togglePause(j.Accounts()[0])

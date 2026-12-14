@@ -38,6 +38,7 @@ const (
 	scrReview
 	scrDetail
 	scrDay
+	scrInbox
 )
 
 const (
@@ -102,6 +103,7 @@ type itemDetail struct {
 	title   string
 	facts   []string
 	body    string
+	raw     bool // body is already laid out (charts): don't wrap it
 	actions []string
 	do      func(action string) tea.Cmd
 }
@@ -122,9 +124,11 @@ type app struct {
 	dry bool
 
 	// Home: c flips between the list (with the week strip) and the month
-	homeCal bool
-	calDay  time.Time
-	weekOff int
+	homeCal   bool
+	homeLanes bool // L: lanes view, wins over homeCal
+	lanes     laneState
+	calDay    time.Time
+	weekOff   int
 
 	// mouse: where the last frame put things (tui_mouse.go)
 	anchors    map[string]int
@@ -140,6 +144,7 @@ type app struct {
 	menu       menuState
 	pal        palette
 	day        dayView
+	inbox      inboxState
 	detBack    screen // where esc on a detail goes
 	undoLast   *undoRec
 	marked     map[string]bool      // Queue posts picked for a bulk action
@@ -322,11 +327,15 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.paused, _ = queue.Paused()
 		return m, nil
 
+	case inboxMsg:
+		m.inbox.items, m.inbox.errs, m.inbox.loading = msg.items, msg.errs, false
+		return m, nil
 	case ytLoaded:
 		m.loading["youtube:"+msg.acc] = false
 		m.errs["youtube:"+msg.acc] = msg.err
 		if msg.err == nil {
 			m.ytVids[msg.acc] = msg.vids
+			go recordStats(ytStatRows(msg.acc, msg.vids))
 		}
 		if m.tab == tabYT && m.curAcc("youtube") == msg.acc {
 			m.setVideos()
@@ -339,6 +348,7 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			m.igMedia[msg.acc] = msg.media
 			m.igQuota[msg.acc] = [2]int{msg.used, msg.total}
+			go recordStats(igStatRows(msg.acc, msg.media))
 		}
 		return m, nil
 
@@ -415,6 +425,8 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateDetail(msg)
 	case scrDay:
 		return m.updateDay(msg)
+	case scrInbox:
+		return m.updateInbox(msg)
 	}
 	return m.updateMain(msg)
 }
@@ -600,7 +612,7 @@ func (m *app) viewDetail(mw, mh int) string {
 	var acts strings.Builder
 	for i, a := range d.actions {
 		if i == m.dsel {
-			acts.WriteString(lipgloss.NewStyle().Background(m.st.accentC).Foreground(lipgloss.Color("#FFFFFF")).
+			acts.WriteString(lipgloss.NewStyle().Background(m.st.accentC).Foreground(m.st.onAccentC).
 				Bold(true).Width(30).Render(" "+a) + "\n")
 		} else {
 			acts.WriteString(" " + a + "\n")
@@ -616,7 +628,10 @@ func (m *app) viewDetail(mw, mh int) string {
 		body = m.st.muted.Render("(no text)")
 	}
 	bh := max(len(d.actions), mh-len(d.facts)-4)
-	right := m.st.box.Width(max(20, mw-36)).MaxHeight(bh + 2).Render(wrap(body, max(16, mw-42)))
+	if !d.raw {
+		body = wrap(body, max(16, mw-42))
+	}
+	right := m.st.box.Width(max(20, mw-36)).MaxHeight(bh + 2).Render(body)
 	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right))
 	return b.String()
 }
@@ -678,6 +693,8 @@ func (m *app) body(mw, mh int) string {
 		return m.viewDetail(mw, mh)
 	case scrDay:
 		return m.viewDay(mw, mh)
+	case scrInbox:
+		return m.viewInbox(mw, mh)
 	}
 	switch m.tab {
 	case tabYT:
@@ -699,7 +716,7 @@ func (m *app) header() string {
 	left := m.st.title.Render("postr") + m.st.muted.Render("  "+shortPath(m.dir))
 	mode := lipgloss.NewStyle().Background(m.st.warnC).Foreground(lipgloss.Color("#000000")).Bold(true).Render(" DRY RUN ")
 	if !m.dry {
-		mode = lipgloss.NewStyle().Background(m.st.badC).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Render(" LIVE ")
+		mode = lipgloss.NewStyle().Background(m.st.badC).Foreground(m.st.onAccentC).Bold(true).Render(" LIVE ")
 	}
 	left += "  " + mode
 	right := m.nextPost()
@@ -707,7 +724,7 @@ func (m *app) header() string {
 	waiting := m.waiting()
 	switch {
 	case known && !ok && waiting > 0:
-		right += lipgloss.NewStyle().Background(m.st.badC).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).
+		right += lipgloss.NewStyle().Background(m.st.badC).Foreground(m.st.onAccentC).Bold(true).
 			Render(fmt.Sprintf(" scheduler off, %d waiting ", waiting))
 	case ok:
 		right += m.st.muted.Render("scheduler ") + m.st.ok.Render("on")
@@ -735,7 +752,7 @@ func (m *app) tabBar() string {
 		}
 		var s string
 		if t == m.tab {
-			s = lipgloss.NewStyle().Background(c).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Render(label)
+			s = lipgloss.NewStyle().Background(c).Foreground(m.st.onAccentC).Bold(true).Render(label)
 		} else if tabPlatform(t) != "" {
 			s = lipgloss.NewStyle().Foreground(c).Render(label)
 		} else {
@@ -799,6 +816,8 @@ func (m *app) help() string {
 		return "up/down pick  enter run  w open in browser  esc back"
 	case scrDay:
 		return "arrows pick  enter open  < > another day  w open in browser  esc back"
+	case scrInbox:
+		return "up/down pick  enter reply  w open in browser  r reload  esc back"
 	}
 	if m.showKeys {
 		return "" // the panel above says it all
