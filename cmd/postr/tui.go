@@ -670,7 +670,7 @@ func (m *app) subBar() string {
 		x += w + 1
 	}
 	if len(accs) > 1 {
-		b.WriteString(m.st.muted.Render("  [ ] switch"))
+		b.WriteString(m.st.muted.Render("  press [ or ] (or click a name) to switch"))
 	}
 	return b.String()
 }
