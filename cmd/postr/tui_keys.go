@@ -45,7 +45,7 @@ func (m *app) navKeys() []kb {
 	if !m.dry {
 		mode = kb{"D", "back to dry run"}
 	}
-	return append(k, kb{"S", "schedule this folder"}, mode, kb{"j/k", "down / up"}, kb{"r", "refresh"}, kb{"?", "hide keys"}, kb{"q", "quit"})
+	return append(k, kb{"w", "open the post in the browser"}, kb{"S", "schedule this folder"}, mode, kb{"j/k", "down / up"}, kb{"r", "refresh"}, kb{"?", "hide keys"}, kb{"q", "quit"})
 }
 
 // whichKeyHeight is how many rows the panel takes, so the body can shrink to fit.

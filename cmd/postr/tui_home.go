@@ -135,7 +135,7 @@ func (m *app) card(title, big, small string, c color.Color, w int) string {
 type tlItem struct {
 	at                       time.Time
 	platform, account, state string
-	title, stats             string
+	title, stats, url        string
 	open                     func()
 }
 
@@ -152,7 +152,7 @@ func (m *app) timeline() []tlItem {
 	for acc, vids := range m.ytVids {
 		for _, v := range vids {
 			v, acc := v, acc
-			it := tlItem{platform: "youtube", account: acc, title: v.Title,
+			it := tlItem{platform: "youtube", account: acc, title: v.Title, url: "https://youtu.be/" + v.ID,
 				stats: fmt.Sprintf("%d views", v.Views), state: v.Privacy}
 			if v.Scheduled() {
 				it.state = "scheduled"
@@ -175,7 +175,7 @@ func (m *app) timeline() []tlItem {
 			x := x
 			t, _ := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp)
 			first, _, _ := strings.Cut(x.Caption, "\n")
-			add(tlItem{at: t, platform: "instagram", account: acc, state: "posted", title: first,
+			add(tlItem{at: t, platform: "instagram", account: acc, state: "posted", title: first, url: x.Permalink,
 				stats: fmt.Sprintf("%d likes", x.Likes), open: func() { m.igDetail(a, x) }})
 		}
 	}
@@ -183,7 +183,7 @@ func (m *app) timeline() []tlItem {
 		a := m.findAcct("linkedin", acc)
 		for _, r := range rows {
 			r := r
-			add(tlItem{at: r.at, platform: "linkedin", account: acc, state: "posted",
+			add(tlItem{at: r.at, platform: "linkedin", account: acc, state: "posted", url: r.url,
 				title: oneLine(r.text, 200), open: func() { m.liDetail(a, r) }})
 		}
 	}

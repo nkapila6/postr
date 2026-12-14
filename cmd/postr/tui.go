@@ -464,6 +464,9 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.switchAcc(1)
 	case "[":
 		return m, m.switchAcc(-1)
+	case "w":
+		m.openSelected()
+		return m, nil
 	case "S":
 		return m, m.scheduleForm()
 	case "D":
@@ -536,6 +539,8 @@ func (m *app) updateDetail(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.dsel = (m.dsel - 1 + n) % n
 	case "down", "j":
 		m.dsel = (m.dsel + 1) % n
+	case "w":
+		m.openSelected()
 	case "esc", "q", "left", "h":
 		m.scr = scrMain
 	case "enter":
@@ -749,7 +754,7 @@ func (m *app) help() string {
 	case scrReview:
 		return m.reviewHelp()
 	case scrDetail:
-		return "up/down pick  enter run  esc back"
+		return "up/down pick  enter run  w open in browser  esc back"
 	}
 	if m.showKeys {
 		return "" // the panel above says it all

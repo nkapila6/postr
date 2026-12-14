@@ -136,7 +136,7 @@ func Login(ctx context.Context, p Provider, clientID, clientSecret string) (*Tok
 	defer srv.Close()
 
 	fmt.Fprintf(os.Stderr, "Opening browser for %s login. If it doesn't open, visit:\n\n%s\n\n", p.Name, authURL)
-	openBrowser(authURL)
+	OpenBrowser(authURL)
 
 	var res result
 	select {
@@ -251,7 +251,8 @@ func listen(redirect string) (net.Listener, string, error) {
 	return ln, redirect, nil
 }
 
-func openBrowser(u string) {
+// OpenBrowser opens u in the default browser. POSTR_NO_BROWSER turns it off.
+func OpenBrowser(u string) {
 	// for tiling WMs, ssh sessions, or anyone who'd rather click the printed link
 	if os.Getenv("POSTR_NO_BROWSER") != "" {
 		return

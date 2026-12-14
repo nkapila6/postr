@@ -109,7 +109,7 @@ A panel at the bottom lists every key for the tab you're on. `?` hides it when y
 
 ![Home with the month calendar](assets/calendar.png)
 
-The mouse works too: the wheel scrolls lists and menus, a click selects a row and a second click opens it, and tabs, accounts, week and calendar days, actions in a detail view and keys in the bottom panel are all clickable. Right-click a post for a menu of what you can do with it. Hold shift (option in some terminals) to select text the usual way.
+The mouse works too: the wheel scrolls lists and menus, a click selects a row and a second click opens it, and tabs, accounts, week and calendar days, actions in a detail view and keys in the bottom panel are all clickable. Right-click a post for a menu of what you can do with it. `w` opens the selected post in your browser, from any tab or a post's detail view (with `POSTR_NO_BROWSER` set it just shows the link). Hold shift (option in some terminals) to select text the usual way.
 
 YouTube and Instagram show the selected post's thumbnail beside the list and in its detail view. kitty and Ghostty get the real image; other terminals get a blockier version drawn with coloured half blocks. `POSTR_IMAGES=kitty|blocks|off` overrides the guess (tmux defaults to blocks). Pictures are cached in your user cache folder and cleared after two weeks.
 
