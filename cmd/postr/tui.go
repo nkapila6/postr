@@ -15,6 +15,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/spinner"
@@ -118,7 +119,12 @@ type app struct {
 	showKeys bool
 	// dry is DRY RUN mode: on at start, D toggles; nothing is sent while it's on
 	dry bool
-	rv  review
+
+	// Home: c flips between the list (with the week strip) and the month
+	homeCal bool
+	calDay  time.Time
+	weekOff int
+	rv      review
 
 	imgs    imgMode
 	thumbs  map[string]*thumb
@@ -211,7 +217,7 @@ func cmdTUI(ctx context.Context) error {
 		acc: map[string]int{}, ytC: map[string]*youtube.Client{}, ytVids: map[string][]youtube.Video{},
 		igMedia: map[string][]instagram.Media{}, igQuota: map[string][2]int{},
 		liRows: map[string][]liRow{}, liNote: map[string]string{},
-		errs: map[string]error{}, loading: map[string]bool{}, showKeys: true, dry: true,
+		errs: map[string]error{}, loading: map[string]bool{}, showKeys: true, dry: true, calDay: midnight(time.Now()),
 		imgs: imageMode(), thumbs: map[string]*thumb{}}
 	m.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(m.st.accent))
 	m.logView = viewport.New()

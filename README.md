@@ -80,7 +80,7 @@ LinkedIn logins last 60 days with no automatic renewal; postr warns you a few da
 
 Run `postr` with no arguments. Tabs along the top, switch with `1`-`6`, `tab`, or a click:
 
-- **Home**: every account in one timeline, coming up first (scheduled videos, queued posts), then what went out, plus failures. `s` schedules the folder you're in, `n` starts a post anywhere.
+- **Home**: the next 7 days as a strip (`<` `>` for other weeks), then every account in one timeline, coming up first (scheduled videos, queued posts), then what went out, plus failures. `c` swaps the list for a month calendar: arrows pick a day, `<` `>` change month, enter lists that day's posts. `s` schedules the folder you're in, `n` starts a post anywhere.
 - **YouTube / Instagram / LinkedIn**: your accounts for that platform sit in a row under the tabs (`[` `]` or click to switch), with that account's posts below. Enter opens one.
   - YouTube: filter with `/`, `v` flips between all, scheduled and shorts. A video can be edited, published, rescheduled, captioned, thumbnailed, added to a playlist, deleted, and its comments read and replied to. `u` uploads, `s` stats, `p` playlists.
   - Instagram: recent posts with likes and comments, and how much of the 50-a-day limit is used.

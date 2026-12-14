@@ -27,7 +27,12 @@ func (m *app) tabKeys() []kb {
 		return []kb{{"a", "add account"}, {"enter", "log in again"}, {"i", "scheduler on"},
 			{"u", "scheduler off"}, {"g", "post what's due now"}, {"l", "scheduler log"}}
 	}
-	return []kb{{"enter", "open item"}, {"s", "schedule this folder"}, {"n", "new post"}}
+	if m.homeCal {
+		return []kb{{"arrows", "move day"}, {"< >", "month"}, {"t", "today"}, {"enter", "open the day"},
+			{"c", "back to the list"}, {"n", "new post"}}
+	}
+	return []kb{{"enter", "open item"}, {"s", "schedule this folder"}, {"n", "new post"}, {"c", "month calendar"},
+		{"< >", "week"}, {"t", "this week"}}
 }
 
 func (m *app) navKeys() []kb {

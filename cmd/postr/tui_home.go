@@ -270,13 +270,27 @@ func (m *app) viewHome(mw, mh int) string {
 	for _, a := range h.accounts {
 		n[a.platform]++
 	}
-	accLine := fmt.Sprintf("%d YouTube  %d Instagram  %d LinkedIn", n["youtube"], n["instagram"], n["linkedin"])
+	accLine := fmt.Sprintf("%d YT  %d IG  %d LinkedIn", n["youtube"], n["instagram"], n["linkedin"])
 	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top,
 		m.card("this folder: "+filepath.Base(m.dir), clips, src, m.st.accentC, cw), " ",
 		m.card("queue", fmt.Sprintf("%d waiting", up), qsmall, qc, cw), " ",
 		m.card("accounts", fmt.Sprintf("%d logged in", len(h.accounts)), accLine, m.st.accentC, cw)) + "\n")
 
 	items := m.timeline()
+	days := byDay(items)
+	if m.homeCal {
+		return b.String() + m.monthGrid(days, mw, mh-6)
+	}
+	listH := mh - 7
+	if mh >= 22 {
+		wk := "Next 7 days"
+		if m.weekOff != 0 {
+			wk = midnight(time.Now()).AddDate(0, 0, 7*m.weekOff).Format("Week of Jan 02")
+		}
+		b.WriteString(m.st.section.Render(wk) + m.st.muted.Render("   < > another week   c month calendar") + "\n")
+		b.WriteString(m.weekStrip(days, mw) + "\n")
+		listH -= 8
+	}
 	loading := 0
 	for _, v := range m.loading {
 		if v {
@@ -310,7 +324,7 @@ func (m *app) viewHome(mw, mh int) string {
 	for i, it := range items {
 		rows[i] = []string{when(it.at), "● " + it.account, it.state, oneLine(it.title, 200), it.stats}
 	}
-	b.WriteString(m.rowsView([]string{"WHEN", "ACCOUNT", "STATE", "POST", ""}, rows, mw, mh-7,
+	b.WriteString(m.rowsView([]string{"WHEN", "ACCOUNT", "STATE", "POST", ""}, rows, mw, listH,
 		func(r, c int) color.Color {
 			switch c {
 			case 1:
@@ -325,10 +339,28 @@ func (m *app) viewHome(mw, mh int) string {
 
 func (m *app) keyHome(key string) tea.Cmd {
 	items := m.timeline()
+	if key == "c" {
+		m.homeCal = !m.homeCal
+		return nil
+	}
+	if m.homeCal {
+		if cmd, used := m.keyCalendar(key, byDay(items)); used {
+			return cmd
+		}
+	}
 	if m.moveSel(key, len(items)) {
 		return nil
 	}
 	switch key {
+	case "<", ",":
+		m.weekOff--
+		return nil
+	case ">", ".":
+		m.weekOff++
+		return nil
+	case "t":
+		m.weekOff = 0
+		return nil
 	case "s":
 		return m.scheduleForm()
 	case "n":
