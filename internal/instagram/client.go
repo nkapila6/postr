@@ -1,5 +1,11 @@
-// Package instagram publishes to Instagram professional accounts through the
-// Instagram API with Instagram Login (graph.instagram.com).
+// Package instagram publishes to Instagram professional accounts. It speaks
+// both setups Meta offers for this:
+//   - Instagram API with Instagram Login: an Instagram user token, graph.instagram.com,
+//     60-day tokens that refresh themselves.
+//   - Instagram API with Unified Login (new apps only get this): a business
+//     system-user token, graph.facebook.com, expiry chosen in the app's configuration.
+//
+// The endpoints for posting, listing and the daily limit are the same on both hosts.
 //
 // Instagram fetches media from a URL rather than taking an upload. Reels first try
 // Meta's direct upload (rupload); if this login type doesn't allow that, and for
@@ -25,8 +31,24 @@ import (
 	"github.com/nkapila6/postr/internal/oauth"
 )
 
-func base() string {
+// unifiedProvider marks a saved token as a Unified Login one.
+const unifiedProvider = "instagram-unified"
+
+func igBase() string {
 	return "https://graph.instagram.com/" + config.Env("v27.0", "POSTR_IG_VERSION")
+}
+
+func fbBase() string {
+	return "https://graph.facebook.com/" + config.Env("v27.0", "POSTR_IG_VERSION")
+}
+
+func (c *Client) unified() bool { return c.tok.Provider == unifiedProvider }
+
+func (c *Client) base() string {
+	if c.unified() {
+		return fbBase()
+	}
+	return igBase()
 }
 
 // APIError is the Graph API error envelope.
@@ -67,7 +89,8 @@ func tokenPath(account string) (string, error) { return config.Path("instagram-"
 type Account struct {
 	Name     string
 	Username string
-	Expires  time.Time
+	Expires  time.Time // zero for a Unified token set to never expire
+	Unified  bool
 }
 
 func Accounts() ([]Account, error) {
@@ -84,7 +107,7 @@ func Accounts() ([]Account, error) {
 		}
 		out = append(out, Account{
 			Name:     strings.TrimSuffix(strings.TrimPrefix(filepath.Base(p), "instagram-"), ".json"),
-			Username: t.Label, Expires: t.Expiry,
+			Username: t.Label, Expires: t.Expiry, Unified: t.Provider == unifiedProvider,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -144,18 +167,32 @@ func Open(account string) (*Client, error) {
 	return &Client{Account: name, path: p, tok: t, hc: &http.Client{Timeout: 2 * time.Minute}}, nil
 }
 
-// Login checks a dashboard token, upgrades it to long-lived if needed, and saves it.
-func Login(ctx context.Context, account, token, appSecret string) (*oauth.Token, error) {
+// Login checks a dashboard token and saves it. It works out which setup the
+// token is from: Instagram Login first, then Unified Login. pick chooses when a
+// Unified token covers several Instagram accounts; nil takes the first.
+func Login(ctx context.Context, account, token, appSecret string, pick func([]Me) (Me, error)) (*oauth.Token, error) {
+	p, err := tokenPath(account)
+	if err != nil {
+		return nil, err
+	}
+	t, igErr := loginInstagram(ctx, account, p, token, appSecret)
+	if igErr == nil {
+		return t, oauth.Save(p, t)
+	}
+	t, fbErr := loginUnified(ctx, account, p, token, pick)
+	if fbErr == nil {
+		return t, oauth.Save(p, t)
+	}
+	return nil, fmt.Errorf("token didn't work as an Instagram Login token (%v) or a Unified Login token (%v)", igErr, fbErr)
+}
+
+func loginInstagram(ctx context.Context, account, p, token, appSecret string) (*oauth.Token, error) {
 	t := &oauth.Token{Provider: "instagram", AccessToken: token, Expiry: time.Now().Add(60 * 24 * time.Hour)}
 	if appSecret != "" {
 		// a short-lived token (from your own OAuth flow) becomes a 60-day one
 		if lt, exp, err := exchange(ctx, token, appSecret); err == nil {
 			t.AccessToken, t.Expiry = lt, exp
 		}
-	}
-	p, err := tokenPath(account)
-	if err != nil {
-		return nil, err
 	}
 	c := &Client{Account: account, path: p, tok: t, hc: &http.Client{Timeout: time.Minute}}
 	me, err := c.Me(ctx)
@@ -167,7 +204,49 @@ func Login(ctx context.Context, account, token, appSecret string) (*oauth.Token,
 	if lt, exp, err := refresh(ctx, t.AccessToken); err == nil {
 		t.AccessToken, t.Expiry = lt, exp
 	}
-	return t, oauth.Save(p, t)
+	return t, nil
+}
+
+// loginUnified handles a business system-user token. Its /me is the system
+// user, so the Instagram accounts come from /me/assigned_instagram_accounts.
+// Meta doesn't tell the token holder its expiry without the app secret, so it's
+// left unknown; an expired token shows up as a login error when used.
+func loginUnified(ctx context.Context, account, p, token string, pick func([]Me) (Me, error)) (*oauth.Token, error) {
+	t := &oauth.Token{Provider: unifiedProvider, AccessToken: token}
+	c := &Client{Account: account, path: p, tok: t, hc: &http.Client{Timeout: time.Minute}}
+	accs, err := c.Assigned(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(accs) == 0 {
+		return nil, errors.New("the token has no Instagram accounts assigned; add one under API setup with Unified login")
+	}
+	me := accs[0]
+	if len(accs) > 1 && pick != nil {
+		if me, err = pick(accs); err != nil {
+			return nil, err
+		}
+	}
+	t.Subject, t.Label = me.ID, "@"+me.Username
+	return t, nil
+}
+
+// Assigned lists the Instagram accounts a Unified Login token can act for.
+func (c *Client) Assigned(ctx context.Context) ([]Me, error) {
+	var r struct {
+		Data []struct {
+			ID       string `json:"id"`
+			Username string `json:"username"`
+		} `json:"data"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/me/assigned_instagram_accounts", url.Values{"fields": {"id,username"}}, &r); err != nil {
+		return nil, err
+	}
+	out := make([]Me, len(r.Data))
+	for i, a := range r.Data {
+		out[i] = Me{ID: a.ID, Username: a.Username}
+	}
+	return out, nil
 }
 
 func exchange(ctx context.Context, short, secret string) (string, time.Time, error) {
@@ -209,6 +288,13 @@ func tokenCall(ctx context.Context, u string) (string, time.Time, error) {
 func (c *Client) token(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.unified() {
+		// expiry is set in Meta's configuration and can't be refreshed from here
+		if !c.tok.Expiry.IsZero() && time.Now().After(c.tok.Expiry) {
+			return "", fmt.Errorf("%w: instagram %s token expired", oauth.ErrReauth, c.Account)
+		}
+		return c.tok.AccessToken, nil
+	}
 	if time.Now().After(c.tok.Expiry) {
 		return "", fmt.Errorf("%w: instagram %s token expired %s", oauth.ErrReauth, c.Account, c.tok.Expiry.Format("Jan 02"))
 	}
@@ -241,7 +327,7 @@ func (c *Client) do(ctx context.Context, method, path string, params url.Values,
 	if err != nil {
 		return err
 	}
-	u := base() + path
+	u := c.base() + path
 	var body io.Reader
 	if method == http.MethodGet {
 		if len(params) > 0 {
@@ -277,6 +363,16 @@ type Me struct {
 }
 
 func (c *Client) Me(ctx context.Context) (Me, error) {
+	if c.unified() {
+		var r struct {
+			ID       string `json:"id"`
+			Username string `json:"username"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/"+c.userID(), url.Values{"fields": {"id,username"}}, &r); err != nil {
+			return Me{}, err
+		}
+		return Me{ID: r.ID, Username: r.Username, AccountType: "BUSINESS"}, nil
+	}
 	// the docs show this both bare and wrapped in "data", so accept either
 	var raw json.RawMessage
 	if err := c.do(ctx, http.MethodGet, "/me", url.Values{"fields": {"user_id,username,account_type"}}, &raw); err != nil {

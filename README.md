@@ -38,15 +38,17 @@ Brand Account channels all hang off one Google login; Google asks which channel 
 
 Needs a Creator or Business account (free to switch to in the Instagram app) that's set to public.
 
-1. At developers.facebook.com, create an app of type **Business** and add the **Instagram** product.
-2. Under *API setup with Instagram login*, add your Instagram accounts and click **Generate token** next to each.
-3. Give the token to postr. It asks for it without echoing, so it stays out of your shell history:
+1. At developers.facebook.com, create an app (use case **Other**, type **Business**) and add the **Instagram** product.
+2. Generate a token for each account. New apps only offer **API setup with Unified login**; older ones may have *API setup with Instagram login*. postr takes a token from either.
+   - Unified login needs the app to belong to a business portfolio. Create a configuration with content publishing, and pick "never" for token expiry if you can. Enter any https redirect URL you own (postr doesn't use it), add your account as an Instagram Tester, accept the invite on instagram.com (Settings > Website permissions > Apps and websites > Tester invites), then **Generate token**. It's shown once.
+   - Instagram login: add the account and click **Generate token**.
+3. Give the token to postr. It asks for it without echoing, so it stays out of your shell history, works out which kind it is, and asks which account if the token covers several:
 
 ```sh
 postr auth instagram --account podcast
 ```
 
-Tokens last 60 days and postr renews them by itself while the background service runs.
+Instagram-login tokens last 60 days and postr renews them while the background service runs. Unified tokens last as long as the configuration says; postr can't renew those, so "never" saves you logging in again.
 
 Instagram pulls media from a URL instead of taking an upload. postr first tries Meta's direct upload for Reels; when that isn't available it serves the file through a temporary [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) for the minute Instagram needs to fetch it, then shuts it down. That needs `cloudflared` (`brew install cloudflared`), no account.
 

@@ -90,6 +90,10 @@ func accounts() []acct {
 	}
 	igs, _ := instagram.Accounts()
 	for _, x := range igs {
+		if x.Unified && x.Expires.IsZero() {
+			out = append(out, acct{platform: "instagram", name: x.Name, who: x.Username, login: "set in Meta"})
+			continue
+		}
 		out = append(out, expiry(acct{platform: "instagram", name: x.Name, who: x.Username}, x.Expires))
 	}
 	lis, _ := linkedin.Accounts()

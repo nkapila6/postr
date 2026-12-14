@@ -33,7 +33,7 @@ func authInstagram(ctx context.Context, account, token string) error {
 		token = strings.TrimSpace(line)
 	case token == "" && isTTY():
 		// read without echo so the token never lands on screen or in shell history
-		fmt.Fprint(os.Stderr, "Paste the token from Meta's dashboard (Instagram > API setup > Generate token): ")
+		fmt.Fprint(os.Stderr, "Paste the token from Meta's app dashboard (Instagram > API setup > Generate token): ")
 		stty("-echo")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		stty("echo")
@@ -43,9 +43,27 @@ func authInstagram(ctx context.Context, account, token string) error {
 	if token == "" {
 		return errors.New("no token given")
 	}
-	t, err := instagram.Login(ctx, account, token, os.Getenv("POSTR_INSTAGRAM_APP_SECRET"))
+	pickIG := func(accs []instagram.Me) (instagram.Me, error) {
+		names := make([]string, len(accs))
+		for i, a := range accs {
+			names[i] = "@" + a.Username
+		}
+		if !isTTY() {
+			return instagram.Me{}, fmt.Errorf("this token covers several accounts (%s); run it in a terminal to pick", strings.Join(names, ", "))
+		}
+		i := pick("Which Instagram account is "+account+"?", names)
+		if i < 0 {
+			return instagram.Me{}, errors.New("no account picked")
+		}
+		return accs[i], nil
+	}
+	t, err := instagram.Login(ctx, account, token, os.Getenv("POSTR_INSTAGRAM_APP_SECRET"), pickIG)
 	if err != nil {
 		return err
+	}
+	if t.Provider == "instagram-unified" {
+		fmt.Printf("%s -> %s (Unified Login token; it lasts as long as the app's configuration says)\n", account, t.Label)
+		return nil
 	}
 	fmt.Printf("%s -> %s, token good until %s (postr renews it as it goes)\n", account, t.Label, t.Expiry.Format("Mon Jan 02 2006"))
 	return nil
@@ -62,7 +80,11 @@ func printAllAccounts() error {
 	}
 	igs, _ := instagram.Accounts()
 	for _, a := range igs {
-		fmt.Fprintf(w, "instagram\t%s\t%s\t%s (renews while postr runs)\n", a.Name, a.Username, day(a.Expires))
+		if a.Unified {
+			fmt.Fprintf(w, "instagram\t%s\t%s\tset in Meta (Unified Login)\n", a.Name, a.Username)
+		} else {
+			fmt.Fprintf(w, "instagram\t%s\t%s\t%s (renews while postr runs)\n", a.Name, a.Username, day(a.Expires))
+		}
 	}
 	lis, _ := linkedin.Accounts()
 	for _, a := range lis {
