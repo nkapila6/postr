@@ -1,16 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ff4d4d"/>
-      <stop offset="1" stop-color="#c81e3a"/>
-    </linearGradient>
-  </defs>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
-  <!-- terminal prompt -->
-  <path d="M28 44 l14 12 -14 12" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="48" y="63" width="18" height="6" rx="3" fill="#fff" opacity=".85"/>
-  <!-- play button with a clock hand: upload on a schedule -->
-  <circle cx="88" cy="80" r="24" fill="#fff"/>
-  <path d="M82 69 l17 11 -17 11 z" fill="#c81e3a"/>
-  <path d="M88 47 v-9 M103 51 l5-6" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".9"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#24292f"/>
+  <rect x="4.5" y="4.5" width="119" height="119" rx="27.5" fill="none" stroke="#57606a" stroke-opacity=".6"/>
+  <!-- prompt -->
+  <path d="M26 50 l14 12 -14 12" fill="none" stroke="#f6f8fa" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="46" y="70" width="18" height="6" rx="3" fill="#f6f8fa" opacity=".7"/>
+  <!-- paper plane: send it out, wherever -->
+  <path d="M68 58 L104 40 L92 92 L80 74 Z" fill="#f6f8fa"/>
+  <path d="M80 74 L104 40 L84 66 Z" fill="#8c959f"/>
+  <path d="M80 74 L78 88 L86 78" fill="#d0d7de"/>
 </svg>
