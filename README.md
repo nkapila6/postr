@@ -2,9 +2,9 @@
 
 # postr
 
-Schedule and manage YouTube uploads from the terminal. Point it at a folder of clips, pick a cadence, and it uploads everything with titles, descriptions and tags, each one set to go public at its slot. YouTube does the publishing, so your laptop can be asleep.
+Schedule posts to YouTube, Instagram and LinkedIn from the terminal. Point it at a folder of clips, pick a cadence, and it posts each one at its slot with the right title, caption and tags for each platform.
 
-Single Go binary, standard library only. YouTube only for now. LinkedIn and Instagram are next.
+One Go binary, standard library only. Several accounts per platform, so your personal channel, a podcast and a company page can all live side by side.
 
 ## Install
 
@@ -12,49 +12,82 @@ Single Go binary, standard library only. YouTube only for now. LinkedIn and Inst
 go install github.com/nkapila6/postr/cmd/postr@latest
 ```
 
-Or grab a binary from Releases.
+## How scheduling works
 
-## Setup (once)
+- **YouTube** schedules natively. postr uploads straight away as private with a publish time, and YouTube flips it public on time. Your laptop can be off.
+- **Instagram and LinkedIn** have no scheduling in their APIs, so postr keeps those posts in a local queue and a small background service publishes them on time. Turn it on once with `postr daemon install`; it starts at login. Posts missed while the Mac was asleep go out when it wakes.
+
+## Setup
+
+Logins are stored in the macOS Keychain. `~/.config/postr` only holds the account list (names and expiry dates), never a token.
+
+### YouTube
 
 1. In Google Cloud Console, create a project and enable **YouTube Data API v3**.
-2. Create an OAuth client of type **Desktop app** and download the JSON.
+2. Create an OAuth client of type **Desktop app**, download the JSON and save it as `~/.config/postr/client_secret.json`.
 3. On the consent screen, add your Google account as a test user.
-4. Save the JSON as `~/.config/yt/client_secret.json` (or set `POSTR_YOUTUBE_CLIENT_ID` / `POSTR_YOUTUBE_CLIENT_SECRET`).
-
-Then log in each channel you want to post to. Brand Account channels all hang off one Google login, and Google asks which one you mean:
 
 ```sh
 postr auth youtube --account personal
-postr auth youtube --account work
-postr yt accounts
+postr auth youtube --account podcast
 ```
 
-Set `POSTR_NO_BROWSER=1` if you'd rather click the printed link than have a browser pop open.
+Brand Account channels all hang off one Google login; Google asks which channel you mean each time.
+
+### Instagram
+
+Needs a Creator or Business account (free to switch to in the Instagram app) that's set to public.
+
+1. At developers.facebook.com, create an app of type **Business** and add the **Instagram** product.
+2. Under *API setup with Instagram login*, add your Instagram accounts and click **Generate token** next to each.
+3. Give the token to postr. It asks for it without echoing, so it stays out of your shell history:
+
+```sh
+postr auth instagram --account podcast
+```
+
+Tokens last 60 days and postr renews them by itself while the background service runs.
+
+Instagram pulls media from a URL instead of taking an upload. postr first tries Meta's direct upload for Reels; when that isn't available it serves the file through a temporary [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) for the minute Instagram needs to fetch it, then shuts it down. That needs `cloudflared` (`brew install cloudflared`), no account.
+
+### LinkedIn
+
+Your own profile: at developer.linkedin.com, create an app and add **Share on LinkedIn** and **Sign In with LinkedIn using OpenID Connect** (both instant). In the Auth tab add `http://localhost:8723/callback` as a redirect URL.
+
+```sh
+export POSTR_LINKEDIN_CLIENT_ID=... POSTR_LINKEDIN_CLIENT_SECRET=...
+postr auth linkedin --account me
+```
+
+A company page needs a separate app with only the **Community Management API**. LinkedIn grants it to registered companies (business email, legal details, and a page super admin verifies the app). LinkedIn doesn't publish a timeline; others report a few days.
+
+```sh
+export POSTR_LINKEDIN_ORG_CLIENT_ID=... POSTR_LINKEDIN_ORG_CLIENT_SECRET=...
+postr auth linkedin --org --account mycompany
+```
+
+LinkedIn logins last 60 days with no automatic renewal; postr warns you a few days before.
+
+`postr accounts` shows everything you're logged in to.
 
 ## The menu
 
-Run `postr` with no arguments (or `postr tui`) for an arrow-key menu. From there you can:
-
-- schedule the folder you're in
-- upload one video
-- browse your videos, then edit, reschedule, publish, delete, caption, thumbnail, playlist or reply to comments
-- see stats and playlists
-- switch channel
+Run `postr` with no arguments for an arrow-key menu: schedule the folder you're in, post to Instagram or LinkedIn, upload, browse and edit YouTube videos (reschedule, publish, captions, thumbnails, playlists, comments), see the queue and your accounts.
 
 ## Scheduling a folder
 
 ```sh
 cd ep04
-postr yt schedule --dry-run                       # see the plan
-postr yt schedule --start "tomorrow 18:00" --every 12h -a work
+postr schedule --to yt,ig,li --dry-run
+postr schedule --to yt,ig --start "tomorrow 18:00" --every 12h --yt podcast --ig podcast
 ```
 
-postr finds the videos in the folder (or in `reels/`, `shorts/` or `videos/` under it) and reads their metadata from the first one of these it finds:
+postr finds the videos in the folder (or in `reels/`, `shorts/` or `videos/` under it) and reads the text from `upload.md`, one section per file:
 
-**upload.md**, one section per file:
-
-```md
+````md
 ### clip-1.mp4
+
+**YouTube**
 
 **Title:** Prompt engineering doesn't matter anymore #shorts
 
@@ -62,34 +95,61 @@ postr finds the videos in the folder (or in `reels/`, `shorts/` or `videos/` und
 Two lines about the clip.
 
 #AI #ClaudeCode
+
+**Instagram**
+
+```
+Caption for Instagram.
+
+#AI #ClaudeCode
 ```
 
-The hashtags on the last line become tags, or add a `**Tags:** a, b` line. If a section has `**YouTube**` and `**Instagram**` blocks, only the YouTube one is used.
+**Collaborators:** guesthandle
 
-**postr.json**:
+**LinkedIn**
+
+```
+A longer post for LinkedIn.
+```
+````
+
+- The hashtags on the description's last line become YouTube tags, or add a `**Tags:** a, b` line.
+- No Instagram block? The YouTube description is used. No LinkedIn block? The Instagram caption, then the YouTube description.
+- Code fences around a caption keep it exactly as written.
+
+Or use a `postr.json` instead:
 
 ```json
 [
   {"file": "clip-1.mp4", "title": "...", "description": "...", "tags": ["ai"],
-   "privacy": "public", "thumbnail": "clip-1.jpg", "captions": "clip-1.srt", "playlist": "PL..."}
+   "instagram": "caption", "linkedin": "post text", "collaborators": ["guesthandle"],
+   "thumbnail": "clip-1.jpg", "captions": "clip-1.srt"}
 ]
 ```
 
-**Neither**: titles come from the file names.
+With neither, titles come from the file names.
 
-Each video that goes up is written to `postr-<account>.json` in the folder. Run it again and it only picks up the rest, so a dropped connection halfway costs nothing, and the same folder can go to a second channel.
+What went where is written to `postr-<account>.json`, `postr-ig-<account>.json` and `postr-li-<account>.json` in the folder, so running it again only picks up what's left, and the same folder can go to another account later.
 
 Times accept `now`, `18:00`, `tomorrow 9am` or `2026-12-20 18:00`. Gaps accept `90m`, `12h` or `2d`.
 
-## Everything else
+## One-off posts
 
 ```sh
+postr ig post clip.mp4 --caption-file caption.txt --collab guest --at "tomorrow 18:00"
+postr ig post a.jpg b.jpg c.mp4 --caption "a carousel"
+postr li post demo.mp4 --text-file post.txt -a mycompany
 postr yt upload clip.mp4 --title "..." --tags a,b --at "tomorrow 18:00"
-postr yt list --scheduled            # or --shorts, --privacy unlisted
-postr yt show VIDEO                  # an id or any youtube link
+```
+
+## YouTube management
+
+```sh
+postr yt list --scheduled              # or --shorts, --privacy unlisted
+postr yt show VIDEO                    # an id or any youtube link
 postr yt edit VIDEO --title "..." --tags a,b
-postr yt publish VIDEO               # public now; --at WHEN to reschedule
-postr yt delete VIDEO                # makes you type the title
+postr yt publish VIDEO                 # public now; --at WHEN to reschedule
+postr yt delete VIDEO                  # makes you type the title
 postr yt stats [VIDEO]
 postr yt captions VIDEO subs.srt
 postr yt thumbnail VIDEO thumb.jpg
@@ -98,15 +158,11 @@ postr yt reply COMMENT_ID "thanks!"
 postr yt playlists | playlist-create TITLE | playlist-add PLAYLIST VIDEO
 ```
 
-`postr help` has the full list. Add `-a NAME` to any `yt` command when you have more than one channel, or set `POSTR_YT_ACCOUNT`.
+`postr help` has everything. Add `-a NAME` to any `yt`, `ig` or `li` command when you have more than one account; without it postr asks.
 
-## Quota
+## Limits worth knowing
 
-The API gives you 10,000 units a day. An upload costs about 100, captions 400, and reads 1 each. Twenty Shorts in one go fits easily, but captions on all of them won't. If you hit the limit, postr says so; rerun the next day and it carries on where it stopped.
-
-## Notes
-
-- Shorts are just vertical videos of 3 minutes or less. YouTube decides, so there's nothing to flag.
-- Custom thumbnails need a phone-verified channel.
-- Tokens are stored in `~/Library/Application Support/postr/` (`$POSTR_HOME` to move it), mode 0600.
-- `postr post`, `postr queue` and `postr daemon` are the JSON-spec queue that cross-posting will build on. For YouTube alone you don't need them.
+- YouTube: 10,000 quota units a day. An upload is about 100, captions 400, reads 1. If you hit it, rerun tomorrow and postr carries on.
+- Instagram: 50 posts per account per 24 hours (`postr ig quota`). Reels up to 15 minutes; images JPEG (PNGs are converted for you).
+- LinkedIn: videos up to 30 minutes as MP4.
+- Custom YouTube thumbnails need a phone-verified channel.
