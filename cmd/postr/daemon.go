@@ -77,6 +77,10 @@ func cmdDaemon(args []string) error {
 				fmt.Println(l)
 			}
 		}
+		// launchd knows the binary path, not which build is behind it
+		if st, ok := readDaemonState(); ok && pidAlive(st.PID) {
+			fmt.Printf("version = %s\n", st.label())
+		}
 		return nil
 	}
 	return fmt.Errorf("unknown daemon command %q", args[0])
@@ -119,12 +123,12 @@ func installAgent(exe, plist, logPath, domain string, force bool) error {
 		return fmt.Errorf("installed %s but the scheduler didn't report in within 15s. Check %s", plist, logPath)
 	}
 	from := ""
-	if running && old.Version != now.Version {
-		from = fmt.Sprintf(" (was %s)", old.Version)
+	if running && old.label() != now.label() {
+		from = fmt.Sprintf(", was %s", old.label())
 	}
-	fmt.Printf("installed %s\nbinary:    %s\nscheduler: %s running, pid %d%s\nlogs:      %s\n", plist, exe, now.Version, now.PID, from, logPath)
-	if now.Version != version {
-		fmt.Printf("note: the scheduler runs %s but this binary is %s; %s may point at another build\n", now.Version, version, exe)
+	fmt.Printf("installed %s\nbinary:    %s\nscheduler: %s running, pid %d%s\nlogs:      %s\n", plist, exe, now.label(), now.PID, from, logPath)
+	if now.label() != fullVersion() {
+		fmt.Printf("note: the scheduler runs %s but this binary is %s; %s may point at another build\n", now.label(), fullVersion(), exe)
 	}
 	return nil
 }

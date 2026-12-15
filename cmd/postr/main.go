@@ -119,7 +119,7 @@ func dispatch(ctx context.Context, args []string) error {
 	case "tui":
 		return cmdTUI(ctx)
 	case "version", "--version":
-		fmt.Println("postr", version)
+		fmt.Println("postr", fullVersion())
 		return nil
 	case "auth":
 		return cmdAuth(ctx, rest)
@@ -516,7 +516,7 @@ func cmdRun(ctx context.Context, args []string) error {
 	if *once {
 		return eng.Tick(ctx, store)
 	}
-	log.Printf("postr scheduler %s started, checking every %s", version, *every)
+	log.Printf("postr scheduler %s started, checking every %s", fullVersion(), *every)
 	writeDaemonState()
 	crashLoopGuard(store, time.Now())
 	if jobs, err := store.List(); err == nil {

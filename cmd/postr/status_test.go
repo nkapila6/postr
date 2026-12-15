@@ -245,3 +245,26 @@ func TestTagFromURL(t *testing.T) {
 		}
 	}
 }
+
+// 2026-12-15: two different v0.0.4 builds both said "postr v0.0.4".
+func TestVersionWithCommit(t *testing.T) {
+	cases := []struct {
+		rev   string
+		dirty bool
+		want  string
+	}{
+		{"19d00e7222942bbd8d197e6f5c23c1e43328f460", false, "v0.0.4 (19d00e7)"},
+		{"19d00e7222942bbd8d197e6f5c23c1e43328f460", true, "v0.0.4 (19d00e7-dirty)"},
+		{"", false, "v0.0.4"},
+	}
+	for _, c := range cases {
+		if got := withCommit("v0.0.4", shortCommit(c.rev, c.dirty)); got != c.want {
+			t.Errorf("rev %q dirty %v: got %q, want %q", c.rev, c.dirty, got, c.want)
+		}
+	}
+	a := daemonState{Version: "v0.0.4", Commit: "4f8dbfa"}
+	b := daemonState{Version: "v0.0.4", Commit: "19d00e7"}
+	if a.label() == b.label() {
+		t.Fatal("same version, different commits must not look the same")
+	}
+}

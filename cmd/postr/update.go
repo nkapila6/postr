@@ -44,7 +44,7 @@ func cmdUpdate(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	before := version
+	before := fullVersion() // with the commit, so a rebuild under the same number counts
 	if strings.Contains(real, "/Cellar/") {
 		err = brewUpdate(ctx, *force)
 	} else {

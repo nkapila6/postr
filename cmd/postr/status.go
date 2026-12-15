@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -61,6 +62,7 @@ func jobWhat(j *queue.Job) string {
 
 type daemonState struct {
 	Version string    `json:"version"`
+	Commit  string    `json:"commit,omitempty"`
 	PID     int       `json:"pid"`
 	Exe     string    `json:"exe"`
 	Started time.Time `json:"started"`
@@ -74,7 +76,55 @@ func writeDaemonState() {
 	if err != nil {
 		return
 	}
-	writeJSON(p, daemonState{Version: version, PID: os.Getpid(), Exe: exe, Started: time.Now()})
+	writeJSON(p, daemonState{Version: version, Commit: buildCommit(), PID: os.Getpid(), Exe: exe, Started: time.Now()})
+}
+
+// label is how a running scheduler is shown: "v0.0.4 (19d00e7)".
+func (s daemonState) label() string { return withCommit(s.Version, s.Commit) }
+
+// buildCommit is the commit this binary was built from, as Go records it for
+// any build from a git checkout: 7 characters, "-dirty" with uncommitted
+// changes. "" for go install builds, which carry no VCS info.
+func buildCommit() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	var rev string
+	var dirty bool
+	for _, st := range info.Settings {
+		switch st.Key {
+		case "vcs.revision":
+			rev = st.Value
+		case "vcs.modified":
+			dirty = st.Value == "true"
+		}
+	}
+	return shortCommit(rev, dirty)
+}
+
+func shortCommit(rev string, dirty bool) string {
+	if rev == "" {
+		return ""
+	}
+	if len(rev) > 7 {
+		rev = rev[:7]
+	}
+	if dirty {
+		rev += "-dirty"
+	}
+	return rev
+}
+
+// fullVersion tells apart two builds with the same version number, like a
+// release rebuilt in place.
+func fullVersion() string { return withCommit(version, buildCommit()) }
+
+func withCommit(v, commit string) string {
+	if commit == "" {
+		return v
+	}
+	return v + " (" + commit + ")"
 }
 
 func readDaemonState() (daemonState, bool) {
