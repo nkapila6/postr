@@ -5,6 +5,8 @@
 ![Home: account stats, charts, where views come from, and what goes out next](assets/home-v2.png)
 ![The month calendar](assets/calendar.png)
 
+Docs: https://nkapila6.github.io/postr-docs/
+
 I cut a podcast into a pile of short clips every week and got tired of uploading each one three times. postr takes a folder of clips and posts them to YouTube, Instagram and LinkedIn on a schedule, with the right text for each. Several accounts per platform are fine.
 
 One Go binary. API clients are plain standard library, the app is Bubble Tea, Lip Gloss and Huh.
@@ -22,6 +24,7 @@ Then:
 ```sh
 postr daemon install   # once, so queued posts go out on time
 postr                  # the app
+postr update           # later: latest release, scheduler restarted on it
 ```
 
 The curl script grabs the right build for your Mac or Linux box from the latest release, checks its checksum and puts it in `~/.local/bin` (`POSTR_INSTALL_DIR` to change that, `POSTR_VERSION=v0.0.1` for a specific release).
@@ -34,9 +37,11 @@ The curl script grabs the right build for your Mac or Linux box from the latest 
 | Instagram | waits in postr's queue, the scheduler sends it | yes |
 | LinkedIn | waits in postr's queue, the scheduler sends it | yes |
 
-The scheduler starts at login, catches up after sleep, and notifies you when something goes out or fails. It also:
+The scheduler starts at login, catches up after sleep, and notifies you when it starts, when a post starts going out, and when it went out, failed or got held. It also:
 - checks things over each morning and only pings you if something's off
 - sends a short "your week" summary on Sunday evening
+
+Right before anything goes out, the scheduler looks for the same media or caption already posted to that account, in postr's records and on the account itself (Instagram, last 25 posts). A match is held instead of posted. Retry it from the Queue tab, or `postr queue retry ID`, if you really want it twice.
 
 Nothing posts without a review screen first. postr starts in **DRY RUN** (enter only runs checks), `D` switches to **LIVE**.
 
@@ -179,7 +184,10 @@ postr queue pause ig:podcast            # resume ig:podcast --shift
 postr doctor
 postr summary
 postr backup export ~/postr.backup
+postr update                            # --force for a release rebuilt under the same version
 ```
+
+`postr update` updates the way you installed: through Homebrew, or for the curl script by downloading the release and checking its checksum. Then it runs `postr daemon install` with the new build. A reinstall holds new posts, waits for one that's going out to finish, refuses to swap in an older build (`--force` to do it anyway), and checks the new scheduler came up. Its restart doesn't count toward the crash guard, which pauses accounts when the scheduler restarts 3 times in 5 minutes.
 
 `postr help` has the rest. Add `-a NAME` when a platform has more than one account.
 

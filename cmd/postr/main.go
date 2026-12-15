@@ -66,7 +66,9 @@ const usage = `postr - schedule posts to YouTube, Instagram and LinkedIn from th
   postr summary                              the last 7 days: posts, views and likes gained, best post
   postr queue align ig:NAME --to yt:NAME     move posts to the day the same clip goes out elsewhere
   postr run [--once] [--every 30s]          the scheduler, in the foreground
-  postr daemon install|uninstall|status     the scheduler at login (macOS)
+  postr daemon install|uninstall|status     the scheduler at login (macOS); install waits for a post in progress
+  postr update [--force]                    update to the latest release and restart the scheduler on it
+  postr help [--json]                       this, or as JSON for the docs site
   postr post FILE [--now] [--dry-run]       publish a JSON post spec (several platforms at once)
 
   postr backup export FILE [--no-tokens]    everything, encrypted with a passphrase, for another machine
@@ -127,6 +129,8 @@ func dispatch(ctx context.Context, args []string) error {
 		return cmdQueue(rest)
 	case "run":
 		return cmdRun(ctx, rest)
+	case "update":
+		return cmdUpdate(ctx, rest)
 	case "daemon":
 		return cmdDaemon(rest)
 	case "yt":
@@ -146,8 +150,7 @@ func dispatch(ctx context.Context, args []string) error {
 	case "li":
 		return cmdLI(ctx, rest)
 	case "help", "-h", "--help":
-		fmt.Print(usage)
-		return nil
+		return printHelp(rest)
 	}
 	return fmt.Errorf("unknown command %q, see postr help", cmd)
 }
@@ -267,7 +270,9 @@ func newEngine(notify bool) *engine.Engine {
 			}
 			return nil, fmt.Errorf("no publisher for %q", target)
 		},
-		Guard: dupeGuard,
+		Guard:      dupeGuard,
+		Publishing: markPublishing,
+		Hold:       installing,
 	}
 	if notify {
 		e.Notify = desktopNotify
@@ -511,8 +516,12 @@ func cmdRun(ctx context.Context, args []string) error {
 	if *once {
 		return eng.Tick(ctx, store)
 	}
-	log.Printf("postr scheduler started, checking every %s", *every)
+	log.Printf("postr scheduler %s started, checking every %s", version, *every)
+	writeDaemonState()
 	crashLoopGuard(store, time.Now())
+	if jobs, err := store.List(); err == nil {
+		desktopNotify("Scheduler running", pendingSummary(jobs, time.Now()))
+	}
 	go morningCheck(ctx, desktopNotify)
 	defer log.Printf("postr scheduler stopped")
 	go func() {

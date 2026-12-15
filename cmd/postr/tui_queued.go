@@ -142,6 +142,21 @@ func (m *app) waiting() int {
 // nextPost is the header's "next: who in 3h", the soonest queued post or
 // scheduled video.
 func (m *app) nextPost() string {
+	// what's going out right now beats what's next. Read every 2s at most:
+	// View runs on every mouse move
+	if time.Since(m.postingAt) > 2*time.Second {
+		m.posting, m.postingAt = "", time.Now()
+		if p, ok := currentPublishing(time.Now()); ok {
+			m.posting = p.What
+		}
+	}
+	if m.posting != "" {
+		what := m.posting
+		if r := []rune(what); len(r) > 60 {
+			what = string(r[:60]) + "..."
+		}
+		return m.st.accent.Render("posting ") + m.st.muted.Render(what+"   ")
+	}
 	var at time.Time
 	var who string
 	for _, it := range m.timeline() {

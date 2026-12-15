@@ -31,6 +31,12 @@ type Engine struct {
 	// Guard runs right before a job goes out, against a fresh read of the
 	// queue. A non-empty answer holds the job instead of posting it.
 	Guard func(ctx context.Context, j *queue.Job, jobs []*queue.Job) string
+	// Publishing is told when a job starts going out (on) and when it's been
+	// saved afterwards (off), so others can wait instead of cutting it off.
+	Publishing func(j *queue.Job, on bool)
+	// Hold, when it says yes, stops new jobs from starting this tick. A
+	// reinstall uses it so the restart can't land in the middle of a post.
+	Hold func() bool
 
 	pubs map[string]Publisher
 }
@@ -157,6 +163,12 @@ func (e *Engine) Settle(j *queue.Job, err error) {
 	}
 }
 
+func (e *Engine) publishing(j *queue.Job, on bool) {
+	if e.Publishing != nil {
+		e.Publishing(j, on)
+	}
+}
+
 func (e *Engine) notify(title, msg string) {
 	if e.Notify != nil {
 		e.Notify(title, msg)
@@ -206,6 +218,10 @@ func (e *Engine) Tick(ctx context.Context, store *queue.Store) error {
 		if !j.Due(now) || ctx.Err() != nil || j.Held(paused) {
 			continue
 		}
+		if e.Hold != nil && e.Hold() {
+			log.Printf("holding due jobs while postr is being reinstalled")
+			return nil
+		}
 		if why := e.guard(ctx, store, j); why != "" {
 			if err := store.Put(j); err != nil {
 				return err
@@ -213,13 +229,16 @@ func (e *Engine) Tick(ctx context.Context, store *queue.Store) error {
 			continue
 		}
 		log.Printf("job %s: publishing %v", j.ID, j.Remaining())
+		e.publishing(j, true)
 		perr := e.publishSafe(ctx, j)
 		// shutting down mid-publish leaves the job pending without using an attempt
 		if ctx.Err() == nil || errors.Is(perr, post.ErrMaybePosted) {
 			e.Settle(j, perr)
 		}
 		// save even when shutting down, or a target that went out posts again
-		if err := store.Put(j); err != nil {
+		err := store.Put(j)
+		e.publishing(j, false)
+		if err != nil {
 			return err
 		}
 		if ctx.Err() != nil {

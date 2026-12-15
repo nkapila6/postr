@@ -153,6 +153,8 @@ type app struct {
 	marked     map[string]bool      // Queue posts picked for a bulk action
 	paused     map[string]time.Time // accounts on hold
 	schedAt    time.Time            // when the scheduler state was last checked
+	postingAt  time.Time            // when publishing.json was last read
+	posting    string               // what the scheduler is posting right now, or ""
 	schedOK    bool
 	schedKnown bool
 	hit        bool           // the last click landed on something

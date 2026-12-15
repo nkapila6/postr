@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -38,6 +39,9 @@ func cmdDaemon(args []string) error {
 
 	switch args[0] {
 	case "install":
+		fs := flag.NewFlagSet("daemon install", flag.ExitOnError)
+		force := fs.Bool("force", false, "install even over a newer build, and don't wait for a post in progress")
+		parse(fs, args[1:])
 		exe, err := os.Executable()
 		if err != nil {
 			return err
@@ -45,26 +49,14 @@ func cmdDaemon(args []string) error {
 		if exe, err = agentExe(exe); err != nil {
 			return err
 		}
-		logPath := filepath.Join(home, "Library", "Logs", "postr.log")
-		if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(plist, agentPlist(exe, logPath), 0o644); err != nil {
-			return err
-		}
-		// bootout first so reinstalling picks up a new binary path; it's fine if it wasn't loaded
-		exec.Command("launchctl", "bootout", domain+"/"+agentLabel).Run()
-		// bootout returns before the job is gone, and bootstrapping over it fails with error 5
-		waitUnloaded(func() bool {
-			return exec.Command("launchctl", "print", domain+"/"+agentLabel).Run() == nil
-		}, 10*time.Second, 200*time.Millisecond)
-		if out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
-			return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
-		}
-		fmt.Printf("installed %s\nbinary: %s\nlogs:   %s\n", plist, exe, logPath)
-		return nil
+		return installAgent(exe, plist, filepath.Join(home, "Library", "Logs", "postr.log"), domain, *force)
 
 	case "uninstall":
+		release, err := quiesce(false)
+		defer release()
+		if err != nil {
+			return err
+		}
 		exec.Command("launchctl", "bootout", domain+"/"+agentLabel).Run()
 		if err := os.Remove(plist); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -88,6 +80,99 @@ func cmdDaemon(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown daemon command %q", args[0])
+}
+
+// installAgent writes the plist and (re)starts the scheduler, without
+// cutting off a post that's going out and without downgrading it by accident.
+func installAgent(exe, plist, logPath, domain string, force bool) error {
+	old, running := readDaemonState()
+	running = running && pidAlive(old.PID)
+	if running && !force {
+		if c, ok := cmpVersion(version, old.Version); ok && c < 0 {
+			return fmt.Errorf("the scheduler is running %s and this is %s, an older build. To go back anyway: postr daemon install --force", old.Version, version)
+		}
+	}
+	release, err := quiesce(force)
+	defer release()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(plist, agentPlist(exe, logPath), 0o644); err != nil {
+		return err
+	}
+	markPlannedRestart()
+	// bootout first so reinstalling picks up a new binary path; it's fine if it wasn't loaded
+	exec.Command("launchctl", "bootout", domain+"/"+agentLabel).Run()
+	// bootout returns before the job is gone, and bootstrapping over it fails with error 5
+	waitUnloaded(func() bool {
+		return exec.Command("launchctl", "print", domain+"/"+agentLabel).Run() == nil
+	}, 10*time.Second, 200*time.Millisecond)
+	release() // the new scheduler must not start out holding
+	if out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
+		return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
+	}
+	now, ok := waitStarted(old.PID, 15*time.Second)
+	if !ok {
+		return fmt.Errorf("installed %s but the scheduler didn't report in within 15s. Check %s", plist, logPath)
+	}
+	from := ""
+	if running && old.Version != now.Version {
+		from = fmt.Sprintf(" (was %s)", old.Version)
+	}
+	fmt.Printf("installed %s\nbinary:    %s\nscheduler: %s running, pid %d%s\nlogs:      %s\n", plist, exe, now.Version, now.PID, from, logPath)
+	if now.Version != version {
+		fmt.Printf("note: the scheduler runs %s but this binary is %s; %s may point at another build\n", now.Version, version, exe)
+	}
+	return nil
+}
+
+// quiesce asks the running scheduler to start nothing new, then waits for a
+// post already going out to finish. release lifts the hold; call it always.
+func quiesce(force bool) (release func(), err error) {
+	p, err := config.Path("install.json")
+	if err != nil {
+		return func() {}, err
+	}
+	writeJSON(p, time.Now())
+	release = func() { os.Remove(p) }
+	if force {
+		return release, nil
+	}
+	const limit = 10 * time.Minute
+	said := false
+	for deadline := time.Now().Add(limit); ; time.Sleep(time.Second) {
+		m, busy := currentPublishing(time.Now())
+		if !busy {
+			return release, nil
+		}
+		if !said {
+			fmt.Printf("waiting for the scheduler to finish posting %s\n", m.What)
+			said = true
+		}
+		if time.Now().After(deadline) {
+			return release, fmt.Errorf("still posting %s after %s; try again later, or --force to restart it anyway", m.What, limit)
+		}
+	}
+}
+
+// installing is the engine's Hold hook: a reinstall is in progress. A mark
+// older than 15 minutes was left by an install that died.
+func installing() bool {
+	var at time.Time
+	return readJSON("install.json", &at) && time.Since(at) < 15*time.Minute
+}
+
+// waitStarted waits for a scheduler other than oldPID to write its state.
+func waitStarted(oldPID int, timeout time.Duration) (daemonState, bool) {
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		if s, ok := readDaemonState(); ok && s.PID != oldPID && pidAlive(s.PID) {
+			return s, true
+		}
+	}
+	return daemonState{}, false
 }
 
 // agentExe is the binary path the LaunchAgent should run.
@@ -202,6 +287,10 @@ func desktopNotify(title, msg string) {
 // after a post goes live would otherwise repeat that post every few seconds.
 func crashLoopGuard(store *queue.Store, now time.Time) {
 	const window, limit = 5 * time.Minute, 4 // 4 starts is 3 restarts
+	if plannedRestart(now) {
+		log.Printf("planned restart, not counted by the crash loop guard")
+		return
+	}
 	p, err := config.Path("starts.json")
 	if err != nil {
 		return

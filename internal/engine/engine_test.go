@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"testing"
 	"time"
@@ -269,5 +270,39 @@ func TestFailuresBackOffThenFail(t *testing.T) {
 	e.Settle(j, errors.New("api said no"))
 	if j.Status != queue.Failed {
 		t.Fatalf("should fail after %d attempts: %+v", maxAttempts, j)
+	}
+}
+
+// A reinstall holds new jobs so the restart can't land mid-post.
+func TestHoldStopsNewJobs(t *testing.T) {
+	pub := &fakePub{}
+	e, store := setup(t, pub)
+	e.Hold = func() bool { return true }
+	j := due(t, store, "x")
+	if err := e.Tick(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	if pub.calls != 0 || get(t, store, j.ID).Status != queue.Pending {
+		t.Fatalf("held tick posted: calls=%d", pub.calls)
+	}
+}
+
+// The publishing mark must be cleared only after the job is saved, or an
+// install could restart between posting and saving.
+func TestPublishingHookWrapsSave(t *testing.T) {
+	pub := &fakePub{}
+	e, store := setup(t, pub)
+	j := due(t, store, "x")
+	var events []string
+	e.Publishing = func(pj *queue.Job, on bool) {
+		saved := get(t, store, j.ID).Status
+		events = append(events, fmt.Sprintf("%v:%s", on, saved))
+	}
+	if err := e.Tick(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"true:pending", "false:done"}
+	if fmt.Sprint(events) != fmt.Sprint(want) {
+		t.Fatalf("events %v, want %v", events, want)
 	}
 }
