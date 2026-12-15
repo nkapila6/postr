@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -26,11 +27,26 @@ func Available() bool {
 }
 
 func service() string {
-	// separate state dirs (POSTR_HOME) get separate keychain entries
-	if h := os.Getenv("POSTR_HOME"); h != "" {
-		return "postr:" + h
+	return serviceFor(os.Getenv("POSTR_HOME"))
+}
+
+// serviceFor gives separate state dirs separate keychain entries. A POSTR_HOME
+// that is just the default dir, however it's spelled, shares the default
+// entries; otherwise setting it explicitly would look logged out.
+func serviceFor(home string) string {
+	if home == "" {
+		return "postr"
 	}
-	return "postr"
+	h := filepath.Clean(home)
+	if u, err := os.UserHomeDir(); err == nil {
+		if h == "~" || strings.HasPrefix(h, "~/") {
+			h = filepath.Join(u, h[1:])
+		}
+		if h == filepath.Join(u, ".config", "postr") {
+			return "postr"
+		}
+	}
+	return "postr:" + home
 }
 
 // Put stores data under name, replacing any old value.
