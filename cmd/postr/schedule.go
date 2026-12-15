@@ -55,7 +55,7 @@ func cmdScheduleAll(ctx context.Context, args []string) error {
 	igAcc := fs.String("ig", "", "Instagram account")
 	liAcc := fs.String("li", "", "LinkedIn account")
 	o := schedOpts{}
-	fs.StringVar(&o.start, "start", "tomorrow 18:00", "first slot")
+	fs.StringVar(&o.start, "start", "tomorrow 18:00", `first slot, or "best" for each account's best hours from tomorrow`)
 	fs.StringVar(&o.every, "every", "24h", "gap between posts: 24h, 12h, 2d")
 	fs.StringVar(&o.only, "only", "", "comma separated file names (or parts of them) to include")
 	fs.StringVar(&o.privacy, "privacy", "", "YouTube: override privacy for all")
@@ -116,16 +116,19 @@ func scheduleFolder(ctx context.Context, dir string, dests []dest, o schedOpts) 
 		fmt.Println("nothing left to post from", dir)
 		return nil
 	}
-	first, err := folder.ParseWhen(o.start, time.Now())
-	if err != nil {
-		return err
-	}
 	gap, err := folder.ParseEvery(o.every)
 	if err != nil {
 		return err
 	}
+	times, note, err := slotTimes(ctx, o.start, gap, slots, true)
+	if err != nil {
+		return err
+	}
+	if note != "" {
+		fmt.Println(note)
+	}
 	for i := range slots {
-		slots[i].At = first.Add(time.Duration(i) * gap)
+		slots[i].At = times[i]
 		if o.privacy != "" {
 			slots[i].Item.Privacy = o.privacy
 		}
@@ -365,4 +368,34 @@ func keepAlive(ctx context.Context, notify func(title, msg string)) {
 	for _, msg := range expiringSoon(5 * 24 * time.Hour) {
 		notify("LinkedIn login", msg+". Run postr auth linkedin again.")
 	}
+}
+
+// slotTimes works out when each slot goes out: start, then one every gap.
+// start "best" keeps the gap's days but uses the hours the destination's
+// past posts did best at, from tomorrow; note says whose and which hours.
+func slotTimes(ctx context.Context, start string, gap time.Duration, slots []slot, fetch bool) ([]time.Time, string, error) {
+	now := time.Now()
+	if !isBest(start) {
+		first, err := folder.ParseWhen(start, now)
+		if err != nil {
+			return nil, "", err
+		}
+		return folder.Slots(first, gap, len(slots)), "", nil
+	}
+	tomorrow := now.AddDate(0, 0, 1)
+	var dests []dest
+	if len(slots) > 0 {
+		dests = slots[0].Dests
+	}
+	d, hours := bestFor(ctx, dests, fetch)
+	if len(hours) == 0 {
+		first := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(), 18, 0, 0, 0, now.Location())
+		return folder.Slots(first, gap, len(slots)), "best times: not enough past posts at the same hour yet, using 18:00", nil
+	}
+	k := 1
+	if gap < 24*time.Hour {
+		k = max(1, int((24*time.Hour+gap/2)/gap))
+	}
+	note := fmt.Sprintf("best times from %s: %s", d.short(), hoursLabel(hours, k))
+	return bestSlots(tomorrow, gap, len(slots), hours, now), note, nil
 }

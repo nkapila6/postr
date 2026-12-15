@@ -305,16 +305,18 @@ func (m *app) scheduleStep2(dests []dest) tea.Cmd {
 
 	return m.showForm(fmt.Sprintf("Schedule %s  (%d to post, text from %s)", filepath.Base(m.dir), len(slots), src), scrMain,
 		func() tea.Cmd {
-			first := time.Now()
-			if cadences[ci].every > 0 {
-				first, _ = folder.ParseWhen(start, time.Now())
-			}
 			var keep []slot
 			for _, i := range picked {
 				keep = append(keep, slots[i])
 			}
+			times := folder.Slots(time.Now(), 0, len(keep)) // all now
+			m.schedNote = ""
+			if cadences[ci].every > 0 {
+				// the cache only: the lists are loaded already, and this runs in Update
+				times, m.schedNote, _ = slotTimes(m.ctx, start, cadences[ci].every, keep, false)
+			}
 			for i := range keep {
-				keep[i].At = first.Add(time.Duration(i) * cadences[ci].every)
+				keep[i].At = times[i]
 				keep[i].Item.Privacy = privacy
 			}
 			m.slots = keep
@@ -332,10 +334,13 @@ func (m *app) scheduleStep2(dests []dest) tea.Cmd {
 			huh.NewSelect[int]().Title("How often").Options(copts...).Value(&ci),
 		),
 		huh.NewGroup(
-			huh.NewInput().Title("First one goes out").Description(`e.g. "tomorrow 18:00", "fri 9am" is not supported, "2026-12-20 18:00"`).
+			huh.NewInput().Title("First one goes out").Description(`"tomorrow 18:00", "2026-12-20 18:00", or "best" for the hours your posts do best at`).
 				Value(&start).Validate(func(s string) error {
 				if strings.TrimSpace(s) == "" {
 					return errors.New("required")
+				}
+				if isBest(s) {
+					return nil
 				}
 				return validWhen(s)
 			}),
@@ -403,6 +408,9 @@ func (m *app) scheduleReview(slots []slot) review {
 		},
 		dry: func(ctx context.Context) []check {
 			var out []check
+			if m.schedNote != "" {
+				out = append(out, ok("%s", m.schedNote))
+			}
 			seen := map[dest]bool{}
 			missing := 0
 			for _, s := range slots {

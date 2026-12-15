@@ -89,7 +89,7 @@ func (m *app) gapsForm() tea.Cmd {
 		if len(days) > len(cands) {
 			m.flash = fmt.Sprintf("%d empty day(s) but only %d clip(s) left to fill them", len(days), len(cands))
 		}
-		m.slots = slots
+		m.slots, m.schedNote = slots, ""
 		return m.review(m.scheduleReview(slots))
 	}, huh.NewGroup(
 		huh.NewSelect[dest]().Title("Which account").Options(opts...).Value(&d),

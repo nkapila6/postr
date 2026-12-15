@@ -142,30 +142,12 @@ func (m *app) bestTimesView() {
 		b.WriteString("\n")
 	}
 	for acc, vids := range m.ytVids {
-		pts := map[int][]int{}
-		var grid [7][24][]int
-		for _, v := range vids {
-			if t, err := time.Parse(time.RFC3339, v.Published); err == nil && !v.Scheduled() && time.Since(t) > 48*time.Hour {
-				t = t.Local()
-				pts[t.Hour()] = append(pts[t.Hour()], int(v.Views))
-				wd := (int(t.Weekday()) + 6) % 7
-				grid[wd][t.Hour()] = append(grid[wd][t.Hour()], int(v.Views))
-			}
-		}
-		write("YouTube "+acc, "views", pts, grid)
+		h := ytHourPoints(vids)
+		write("YouTube "+acc, "views", h.byHour, h.grid)
 	}
 	for acc, media := range m.igMedia {
-		pts := map[int][]int{}
-		var grid [7][24][]int
-		for _, x := range media {
-			if t, err := time.Parse("2006-01-02T15:04:05-0700", x.Timestamp); err == nil && time.Since(t) > 48*time.Hour {
-				t = t.Local()
-				pts[t.Hour()] = append(pts[t.Hour()], int(x.Likes))
-				wd := (int(t.Weekday()) + 6) % 7
-				grid[wd][t.Hour()] = append(grid[wd][t.Hour()], int(x.Likes))
-			}
-		}
-		write("Instagram "+acc, "likes", pts, grid)
+		h := igHourPoints(media)
+		write("Instagram "+acc, "likes", h.byHour, h.grid)
 	}
 	m.openDetail(itemDetail{
 		title:   "Best times to post",

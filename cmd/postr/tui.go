@@ -161,6 +161,7 @@ type app struct {
 	// restartEvery is a changed every waiting to restart the scheduler, which
 	// happens on leaving Settings or quitting
 	restartEvery string
+	schedNote    string // which account's best hours a folder schedule used
 	schedKnown   bool
 	hit          bool           // the last click landed on something
 	selectOnly   bool           // a click selects but doesn't open (right click)
