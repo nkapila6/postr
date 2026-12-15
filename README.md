@@ -24,7 +24,7 @@ Then:
 ```sh
 postr daemon install   # once, so queued posts go out on time
 postr                  # the app
-postr update           # later: latest release, scheduler restarted on it
+postr update           # later: latest release, scheduler restarted on it if anything changed
 ```
 
 The curl script grabs the right build for your Mac or Linux box from the latest release, checks its checksum and puts it in `~/.local/bin` (`POSTR_INSTALL_DIR` to change that, `POSTR_VERSION=v0.0.1` for a specific release).
@@ -187,7 +187,7 @@ postr backup export ~/postr.backup
 postr update                            # --force for a release rebuilt under the same version
 ```
 
-`postr update` updates the way you installed: through Homebrew, or for the curl script by downloading the release and checking its checksum. Then it runs `postr daemon install` with the new build. A reinstall holds new posts, waits for one that's going out to finish, refuses to swap in an older build (`--force` to do it anyway), and checks the new scheduler came up. Its restart doesn't count toward the crash guard, which pauses accounts when the scheduler restarts 3 times in 5 minutes.
+`postr update` updates the way you installed: through Homebrew, or for the curl script by downloading the release and checking its checksum. Then it runs `postr daemon install` with the new build. Already on the latest, it says so and restarts nothing. A broken Homebrew tap elsewhere doesn't stop it, it warns and upgrades with what brew already has. A reinstall holds new posts, waits for one that's going out to finish, refuses to swap in an older build (`--force` to do it anyway), and checks the new scheduler came up. Its restart doesn't count toward the crash guard, which pauses accounts when the scheduler restarts 3 times in 5 minutes.
 
 `postr help` has the rest. Add `-a NAME` when a platform has more than one account.
 
