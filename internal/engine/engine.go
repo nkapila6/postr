@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -67,6 +68,13 @@ func (e *Engine) Publish(ctx context.Context, j *queue.Job, only []string) error
 			vars[name+".url"] = r.URL
 			vars[name+".id"] = r.ID
 		}
+		// the history outlives a crash between posting and saving the queue
+		if h, ok := history.Posted(j.ID, t); ok {
+			delete(j.Errors, t)
+			j.Results[t] = post.Result{ID: h.ID, URL: h.URL}
+			log.Printf("job %s: %s already posted as %s, not posting again", j.ID, t, h.URL)
+			continue
+		}
 		res, err := e.publishOne(ctx, t, &j.Spec, vars)
 		if err != nil {
 			j.Errors[t] = err.Error()
@@ -74,9 +82,9 @@ func (e *Engine) Publish(ctx context.Context, j *queue.Job, only []string) error
 			log.Printf("job %s: %s failed: %v", j.ID, t, err)
 			continue
 		}
+		record(j.ID, t, &j.Spec, res) // first, so nothing below can lose it
 		delete(j.Errors, t)
 		j.Results[t] = res
-		record(t, &j.Spec, res)
 		log.Printf("job %s: %s published %s", j.ID, t, res.URL)
 		for _, w := range res.Warnings {
 			log.Printf("job %s: %s warning: %s", j.ID, t, w)
@@ -86,8 +94,8 @@ func (e *Engine) Publish(ctx context.Context, j *queue.Job, only []string) error
 }
 
 // record notes a published post in the local history. Best effort.
-func record(t string, s *post.Spec, res post.Result) {
-	e := history.Entry{At: time.Now(), Platform: t, ID: res.ID, URL: res.URL}
+func record(job, t string, s *post.Spec, res post.Result) {
+	e := history.Entry{At: time.Now(), Platform: t, Job: job, ID: res.ID, URL: res.URL}
 	switch {
 	case t == "linkedin" && s.LinkedIn != nil:
 		e.Account, e.Text = or(s.LinkedIn.Account, "default"), s.LinkedIn.Text
@@ -124,6 +132,10 @@ func (e *Engine) Settle(j *queue.Job, err error) {
 	case err == nil && len(j.Remaining()) == 0:
 		j.Status = queue.Done
 		e.notify("Posted", summary(j))
+	case errors.Is(err, post.ErrMaybePosted):
+		// checked before Offline: a timeout here may still have posted
+		j.Status = queue.Failed
+		e.notify("Check before retrying", fmt.Sprintf("job %s: %v. If it isn't live, run postr queue retry %s", j.ID, err, j.ID))
 	case Offline(err):
 		// no internet isn't the post's fault, so it doesn't use up an attempt
 		j.NextTry = time.Now().Add(time.Minute)
@@ -192,16 +204,32 @@ func (e *Engine) Tick(ctx context.Context, store *queue.Store) error {
 			continue
 		}
 		log.Printf("job %s: publishing %v", j.ID, j.Remaining())
-		perr := e.Publish(ctx, j, nil)
-		if ctx.Err() != nil {
-			return ctx.Err() // shutting down mid-publish, leave the job pending
+		perr := e.publishSafe(ctx, j)
+		// shutting down mid-publish leaves the job pending without using an attempt
+		if ctx.Err() == nil || errors.Is(perr, post.ErrMaybePosted) {
+			e.Settle(j, perr)
 		}
-		e.Settle(j, perr)
+		// save even when shutting down, or a target that went out posts again
 		if err := store.Put(j); err != nil {
 			return err
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
 	return nil
+}
+
+// publishSafe turns a panic into a failed job. Crashing the scheduler instead
+// leaves the job pending, and launchd's restart would post it again.
+func (e *Engine) publishSafe(ctx context.Context, j *queue.Job) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("job %s: panic: %v\n%s", j.ID, r, debug.Stack())
+			err = fmt.Errorf("%w: postr crashed: %v", post.ErrMaybePosted, r)
+		}
+	}()
+	return e.Publish(ctx, j, nil)
 }
 
 // Run ticks until ctx is cancelled. A ticker keeps firing across laptop sleep,

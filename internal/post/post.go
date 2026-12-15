@@ -17,6 +17,10 @@ import (
 // Order is the publish order. YouTube goes first so the others can link to the video.
 var Order = []string{"youtube", "instagram", "linkedin"}
 
+// ErrMaybePosted means the last publish step failed in a way that can't tell us
+// whether the platform took the post. Retrying could post it twice, so we don't.
+var ErrMaybePosted = errors.New("may have posted, check before retrying")
+
 type Spec struct {
 	Targets   []string       `json:"targets"`
 	At        *time.Time     `json:"at,omitempty"`

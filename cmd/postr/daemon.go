@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -11,6 +12,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
+
+	"github.com/nkapila6/postr/internal/config"
+	"github.com/nkapila6/postr/internal/queue"
 )
 
 const agentLabel = "dev.postr.agent"
@@ -139,4 +144,57 @@ func desktopNotify(title, msg string) {
 		"-e", "display notification (item 2 of argv) with title (item 1 of argv)",
 		"-e", "end run",
 		"postr: "+title, msg).Run()
+}
+
+// crashLoopGuard pauses every account with queued posts when the scheduler keeps
+// restarting. launchd brings a crashed scheduler straight back, and a crash right
+// after a post goes live would otherwise repeat that post every few seconds.
+func crashLoopGuard(store *queue.Store, now time.Time) {
+	const window, limit = 5 * time.Minute, 4 // 4 starts is 3 restarts
+	p, err := config.Path("starts.json")
+	if err != nil {
+		return
+	}
+	var starts []time.Time
+	if data, err := os.ReadFile(p); err == nil {
+		_ = json.Unmarshal(data, &starts)
+	}
+	recent := []time.Time{now}
+	for _, t := range starts {
+		if now.Sub(t) < window {
+			recent = append(recent, t)
+		}
+	}
+	tripped := len(recent) >= limit
+	if tripped {
+		recent = nil // start counting again once someone has looked
+	}
+	if data, err := json.Marshal(recent); err == nil {
+		_ = os.WriteFile(p, data, 0o600)
+	}
+	if !tripped {
+		return
+	}
+	jobs, err := store.List()
+	if err != nil {
+		log.Printf("crash loop: can't read the queue: %v", err)
+		return
+	}
+	paused, _ := queue.Paused()
+	var held []string
+	for _, j := range jobs {
+		if j.Status != queue.Pending {
+			continue
+		}
+		for _, a := range j.Accounts() {
+			if _, ok := paused[a]; ok {
+				continue
+			}
+			if _, err := queue.SetPaused(a, true); err == nil {
+				paused[a] = now
+				held = append(held, a)
+			}
+		}
+	}
+	desktopNotify("Scheduler keeps crashing", fmt.Sprintf("restarted %d times in %s, paused %s. Check %s, then postr queue resume", limit-1, window, strings.Join(held, ", "), "~/Library/Logs/postr.log"))
 }

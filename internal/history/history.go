@@ -16,6 +16,7 @@ import (
 type Entry struct {
 	At       time.Time `json:"at"`
 	Platform string    `json:"platform"`
+	Job      string    `json:"job,omitempty"` // queue job that made it
 	Account  string    `json:"account,omitempty"`
 	ID       string    `json:"id"`
 	URL      string    `json:"url,omitempty"`
@@ -106,4 +107,30 @@ func Gone() map[string]bool {
 		}
 	}
 	return out
+}
+
+// Posted finds what a queue job already published on a platform. Deleted posts
+// still count: the job did go out, so it must not go out again.
+func Posted(job, platform string) (Entry, bool) {
+	if job == "" {
+		return Entry{}, false
+	}
+	p, err := path()
+	if err != nil {
+		return Entry{}, false
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return Entry{}, false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var e Entry
+		if json.Unmarshal(sc.Bytes(), &e) == nil && e.Job == job && e.Platform == platform && !e.Deleted {
+			return e, true
+		}
+	}
+	return Entry{}, false
 }

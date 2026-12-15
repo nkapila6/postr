@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -67,6 +68,11 @@ func (p *Publisher) Publish(ctx context.Context, s *post.Spec, vars map[string]s
 
 	h, err := c.call(ctx, http.MethodPost, "/posts", "", body, nil)
 	if err != nil {
+		// a dropped connection here may come after LinkedIn created it
+		var ne net.Error
+		if errors.As(err, &ne) {
+			return post.Result{}, fmt.Errorf("linkedin: %w: %w", post.ErrMaybePosted, err)
+		}
 		return post.Result{}, err
 	}
 	id := h.Get("X-Restli-Id")

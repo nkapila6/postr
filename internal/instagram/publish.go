@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -89,6 +90,11 @@ func (c *Client) Publish(ctx context.Context, s *post.Spec, vars map[string]stri
 		ID string `json:"id"`
 	}
 	if err := c.do(ctx, http.MethodPost, "/"+c.userID()+"/media_publish", url.Values{"creation_id": {container}}, &pub); err != nil {
+		// a dropped connection here may come after Meta published it
+		var ne net.Error
+		if errors.As(err, &ne) {
+			return post.Result{}, fmt.Errorf("instagram: %w: %w", post.ErrMaybePosted, err)
+		}
 		return post.Result{}, err
 	}
 	res := post.Result{ID: pub.ID, URL: "https://www.instagram.com/"}

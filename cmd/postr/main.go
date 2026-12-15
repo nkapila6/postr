@@ -511,6 +511,7 @@ func cmdRun(ctx context.Context, args []string) error {
 		return eng.Tick(ctx, store)
 	}
 	log.Printf("postr scheduler started, checking every %s", *every)
+	crashLoopGuard(store, time.Now())
 	go morningCheck(ctx, desktopNotify)
 	defer log.Printf("postr scheduler stopped")
 	go func() {
