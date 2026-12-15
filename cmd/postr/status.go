@@ -120,6 +120,17 @@ func shortCommit(rev string, dirty bool) string {
 // release rebuilt in place.
 func fullVersion() string { return withCommit(version, buildCommit()) }
 
+// sameBuild compares two labels from withCommit. One without a commit (a
+// build from before postr recorded it) only has its version to go on.
+func sameBuild(a, b string) bool {
+	va, ca, _ := strings.Cut(a, " (")
+	vb, cb, _ := strings.Cut(b, " (")
+	if ca == "" || cb == "" {
+		return va == vb
+	}
+	return a == b
+}
+
 func withCommit(v, commit string) string {
 	if commit == "" {
 		return v

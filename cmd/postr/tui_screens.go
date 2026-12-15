@@ -430,6 +430,8 @@ func jobState(j *queue.Job) string {
 	switch {
 	case j.Status == queue.Done:
 		return "posted"
+	case j.Status == queue.Failed && j.Duplicate:
+		return "held"
 	case j.Status == queue.Failed:
 		return "failed"
 	case j.Attempts > 0:
@@ -498,7 +500,9 @@ func (m *app) viewQueue(mw, mh int) string {
 		})
 	sel := qr[min(m.sel[tabQueue], len(qr)-1)]
 	out := head + "\n\n" + m.withPreview(table, m.thumbFor(qThumb(sel)), mw)
-	if j := sel.job; j != nil && len(j.Errors) > 0 {
+	if j := sel.job; j != nil && j.Status == queue.Failed && j.Duplicate {
+		out += "\n" + m.st.warn.Render(oneLine(detail(j), mw-30)) + m.st.muted.Render("   t posts it anyway")
+	} else if j != nil && len(j.Errors) > 0 {
 		out += "\n" + m.st.bad.Render(oneLine(detail(j), mw-4))
 	}
 	return out
@@ -614,7 +618,11 @@ func (m *app) retryJob(j *queue.Job) tea.Cmd {
 		m.flash = "that one hasn't failed"
 		return nil
 	}
-	return m.queueEdit("will retry "+jobLabel(j), func(s *queue.Store) error {
+	done := "will retry " + jobLabel(j)
+	if j.Duplicate {
+		done = "will post it anyway: " + jobLabel(j)
+	}
+	return m.queueEdit(done, func(s *queue.Store) error {
 		return s.Edit(j.ID, func(j *queue.Job) error {
 			j.Retry()
 			return nil

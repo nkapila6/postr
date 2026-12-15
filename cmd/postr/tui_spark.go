@@ -84,7 +84,7 @@ func (m *app) sparkCard(w int, show bool) string {
 	line := func(c lipgloss.Style, vals []int, n int, what string) string {
 		return c.Render(spark(vals)) + m.st.muted.Render(" "+short(n)+" "+what)
 	}
-	return m.st.card.Width(w).Render(
+	return outerW(m.st.card, w).Render(
 		m.st.muted.Render("last 14 days, by posting day") + "\n" +
 			line(lipgloss.NewStyle().Foreground(m.st.ytC), yt, ytN, "YT views") + "\n" +
 			line(lipgloss.NewStyle().Foreground(m.st.igC), ig, igN, "IG likes"))

@@ -22,7 +22,7 @@ func (m *app) tabKeys() []kb {
 		return []kb{{"enter", "open post"}, {"n", "new post"}, {"d", "delete post"}, {"o", "pages you admin"}}
 	case tabQueue:
 		return []kb{{"enter", "open post"}, {"space", "mark"}, {"*", "mark the account's posts"}, {"U", "clear marks"},
-			{"m", "move marked"}, {"x", "cancel marked"}, {"c", "change time"}, {"t", "retry"}, {"p", "post again"},
+			{"m", "move marked"}, {"x", "cancel marked"}, {"c", "change time"}, {"t", "retry, or post a held one"}, {"p", "post again"},
 			{"P", "pause/resume account"}, {"A", "line up with other platform"}, {"ctrl+z", "undo"}, {"g", "post what's due now"}, {"f", "post a spec file"}}
 	case tabAccounts:
 		return []kb{{"a", "add account"}, {"enter", "log in again"}, {"i", "scheduler on"},

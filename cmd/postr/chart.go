@@ -7,6 +7,7 @@ package main
 import (
 	"image/color"
 	"os"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -61,6 +62,9 @@ func (m *app) roleColor(r plot.Role) color.Color {
 		c = blend(m.st.lineC, m.st.accentC, lv)
 	default:
 		c = m.st.mutedC
+		if i, ok := acctRoleIndex(base); ok && len(m.st.acctC) > 0 {
+			c = m.st.acctC[i%len(m.st.acctC)]
+		}
 	}
 	if k > 0 {
 		c = blend(c, m.st.bgC, float64(k)/5)
@@ -80,6 +84,20 @@ func platformRole(p string) plot.Role {
 		return plot.Series4
 	}
 	return plot.Series1
+}
+
+// acctRole paints a chart mark in an account's colour; see acctColor.
+func (m *app) acctRole(platform, name string) plot.Role {
+	return plot.Role("acct" + strconv.Itoa(m.acctIndex(platform, name)))
+}
+
+func acctRoleIndex(r plot.Role) (int, bool) {
+	rest, ok := strings.CutPrefix(string(r), "acct")
+	if !ok {
+		return 0, false
+	}
+	i, err := strconv.Atoi(rest)
+	return i, err == nil
 }
 
 // draw turns a grid into styled text, one Render per run of same-coloured cells.

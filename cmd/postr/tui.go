@@ -118,7 +118,7 @@ type app struct {
 	sel   [nTabs]int
 	acc   map[string]int // platform -> index of the chosen account
 	flash string
-	// showKeys is the which-key panel at the bottom; on by default, ? toggles it
+	// showKeys is the which-key panel at the bottom; off by default, ? toggles it
 	showKeys bool
 	// dry is DRY RUN mode: on at start, D toggles; nothing is sent while it's on
 	dry bool
@@ -156,6 +156,7 @@ type app struct {
 	postingAt  time.Time            // when publishing.json was last read
 	posting    string               // what the scheduler is posting right now, or ""
 	schedOK    bool
+	schedLabel string // the running scheduler's version and commit, from daemon.json
 	schedKnown bool
 	hit        bool           // the last click landed on something
 	selectOnly bool           // a click selects but doesn't open (right click)
@@ -262,7 +263,7 @@ func cmdTUI(ctx context.Context) error {
 		acc: map[string]int{}, ytC: map[string]*youtube.Client{}, ytVids: map[string][]youtube.Video{},
 		igMedia: map[string][]instagram.Media{}, igQuota: map[string][2]int{},
 		liRows: map[string][]liRow{}, liNote: map[string]string{},
-		errs: map[string]error{}, loading: map[string]bool{}, showKeys: true, dry: true, calDay: midnight(time.Now()),
+		errs: map[string]error{}, loading: map[string]bool{}, dry: true, calDay: midnight(time.Now()),
 		imgs: imageMode(), thumbs: map[string]*thumb{}}
 	m.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(m.st.accent))
 	m.logView = viewport.New()
@@ -742,26 +743,33 @@ func (m *app) header() string {
 		mode = lipgloss.NewStyle().Background(m.st.badC).Foreground(m.st.onAccentC).Bold(true).Render(" LIVE ")
 	}
 	left += "  " + mode
-	right := m.nextPost()
+	next := m.nextPost()
 	ok, known := m.scheduler()
 	waiting := m.waiting()
+	var sched string
 	switch {
 	case known && !ok && waiting > 0:
-		right += lipgloss.NewStyle().Background(m.st.badC).Foreground(m.st.onAccentC).Bold(true).
+		sched = lipgloss.NewStyle().Background(m.st.badC).Foreground(m.st.onAccentC).Bold(true).
 			Render(fmt.Sprintf(" scheduler off, %d waiting ", waiting))
 	case ok:
-		right += m.st.muted.Render("scheduler ") + m.st.ok.Render("on")
+		sched = m.st.muted.Render("scheduler ") + m.st.ok.Render("on")
 	case known:
-		right += m.st.muted.Render("scheduler ") + m.st.warn.Render("off")
+		sched = m.st.muted.Render("scheduler ") + m.st.warn.Render("off")
 	default:
-		right += m.st.muted.Render("scheduler n/a")
+		sched = m.st.muted.Render("scheduler n/a")
 	}
-	right += m.st.muted.Render("   " + version + " ")
-	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 2 {
-		return left
+	var mismatch string
+	if m.schedLabel != "" && !sameBuild(m.schedLabel, fullVersion()) {
+		mismatch = m.st.warn.Render("   scheduler runs " + m.schedLabel)
 	}
-	return left + strings.Repeat(" ", gap) + right
+	ver := m.st.muted.Render("   " + fullVersion() + " ")
+	// on a narrow screen the least useful parts go first
+	for _, right := range []string{next + sched + mismatch + ver, sched + mismatch + ver, sched + mismatch, sched} {
+		if gap := m.w - lipgloss.Width(left) - lipgloss.Width(right); gap >= 2 {
+			return left + strings.Repeat(" ", gap) + right
+		}
+	}
+	return left
 }
 
 func (m *app) tabBar() string {
@@ -845,11 +853,12 @@ func (m *app) help() string {
 	if m.showKeys {
 		return "" // the panel above says it all
 	}
-	parts := []string{"? keys"}
-	for _, k := range m.tabKeys() {
+	// the panel is hidden by default: a few keys here, ? for the rest
+	parts := []string{"? all keys"}
+	for _, k := range m.tabKeys()[:min(4, len(m.tabKeys()))] {
 		parts = append(parts, k.key+" "+k.desc)
 	}
-	return strings.Join(parts, "  ") + "  q quit"
+	return strings.Join(parts, "   ") + "   : search   q quit"
 }
 
 func shortPath(p string) string {

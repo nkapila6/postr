@@ -125,10 +125,60 @@ func expiry(a acct, t time.Time) acct {
 // --- home ---
 
 func (m *app) card(title, big, small string, c color.Color, w int) string {
-	return m.st.card.Width(w).Render(
-		m.st.muted.Render(title) + "\n" +
-			lipgloss.NewStyle().Foreground(c).Bold(true).Render(big) + "\n" +
-			m.st.muted.Render(small))
+	in := max(4, w-6)
+	return m.tile(m.st.muted.Render(oneLine(title, in)), lipgloss.NewStyle().Foreground(c).Bold(true).Render(oneLine(big, in)),
+		strings.Split(small, "\n"), w)
+}
+
+// tile is a stat card w columns wide, border included. title and big come
+// styled; lines are cut to fit instead of wrapping, so a row of tiles stays
+// one height.
+func (m *app) tile(title, big string, lines []string, w int) string {
+	in := max(4, w-6)
+	var b strings.Builder
+	b.WriteString(title + "\n" + big)
+	for _, l := range lines {
+		b.WriteString("\n" + m.st.muted.Render(oneLine(l, in)))
+	}
+	return outerW(m.st.card, w).Render(b.String())
+}
+
+// outerW sets a bordered style's width so it renders w columns in all,
+// whether or not this lipgloss counts the border in Width.
+func outerW(st lipgloss.Style, w int) lipgloss.Style {
+	extra := lipgloss.Width(st.Width(20).Render("")) - 20
+	return st.Width(max(1, w-extra))
+}
+
+// spread splits mw columns into n widths with a one-column gap between.
+func spread(mw, n int) []int {
+	free := mw - (n - 1)
+	out := make([]int, n)
+	for i := range out {
+		out[i] = free / n
+		if i < free%n {
+			out[i]++
+		}
+	}
+	return out
+}
+
+// tileRows lays tiles out edge to edge, as many per row as fit at min wide.
+func tileRows(mw, minW int, render []func(w int) string) string {
+	per := max(1, mw/minW)
+	var rows []string
+	for i := 0; i < len(render); i += per {
+		chunk := render[i:min(i+per, len(render))]
+		var cells []string
+		for k, w := range spread(mw, len(chunk)) {
+			if k > 0 {
+				cells = append(cells, " ")
+			}
+			cells = append(cells, chunk[k](w))
+		}
+		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cells...))
+	}
+	return strings.Join(rows, "\n")
 }
 
 // tlItem is one row of the Home timeline: something coming up or something that went out.
@@ -198,6 +248,9 @@ func (m *app) timeline() []tlItem {
 		state := "queued"
 		if j.Status == queue.Failed {
 			state = "failed"
+			if j.Duplicate {
+				state = "held"
+			}
 		} else if j.Attempts > 0 {
 			state = "retrying"
 		}
@@ -213,13 +266,16 @@ func (m *app) timeline() []tlItem {
 	}
 	sort.SliceStable(up, func(a, b int) bool { return up[a].at.Before(up[b].at) })
 	sort.SliceStable(past, func(a, b int) bool {
-		if (past[a].state == "failed") != (past[b].state == "failed") {
-			return past[a].state == "failed"
+		if stuck(past[a].state) != stuck(past[b].state) {
+			return stuck(past[a].state)
 		}
 		return past[a].at.After(past[b].at)
 	})
 	return append(up, past...)
 }
+
+// stuck is a queued post that won't go out until someone looks at it.
+func stuck(state string) bool { return state == "failed" || state == "held" }
 
 func (m *app) findAcct(p, name string) acct {
 	for _, a := range m.home.accounts {
@@ -236,7 +292,7 @@ func (m *app) stateColor(s string) color.Color {
 		return m.st.accentC
 	case "failed":
 		return m.st.badC
-	case "retrying", "unlisted", "private":
+	case "held", "retrying", "unlisted", "private":
 		return m.st.warnC
 	}
 	return m.st.okC
@@ -245,11 +301,11 @@ func (m *app) stateColor(s string) color.Color {
 func (m *app) viewHome(mw, mh int) string {
 	h := m.home
 	var b strings.Builder
+	b.WriteString(m.todayStrip(mw) + "\n")
 	cards := 3
 	if mw >= 110 {
 		cards = 4
 	}
-	cw := max(18, (mw-2*cards)/cards)
 
 	clips, src := "none", "no clips in this folder"
 	if h.clips > 0 {
@@ -278,21 +334,27 @@ func (m *app) viewHome(mw, mh int) string {
 		n[a.platform]++
 	}
 	accLine := fmt.Sprintf("%d YT  %d IG  %d LinkedIn", n["youtube"], n["instagram"], n["linkedin"])
-	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top,
-		m.card("this folder: "+filepath.Base(m.dir), clips, src, m.st.accentC, cw), " ",
-		m.card("queue", fmt.Sprintf("%d waiting", up), qsmall, qc, cw), " ",
-		m.card("accounts", fmt.Sprintf("%d logged in", len(h.accounts)), accLine, m.st.accentC, cw), " ",
-		m.sparkCard(cw, cards == 4)) + "\n")
+	top := []func(int) string{
+		func(w int) string { return m.card("this folder: "+filepath.Base(m.dir), clips, src, m.st.accentC, w) },
+		func(w int) string { return m.card("queue", fmt.Sprintf("%d waiting", up), qsmall, qc, w) },
+		func(w int) string {
+			return m.card("accounts", fmt.Sprintf("%d logged in", len(h.accounts)), accLine, m.st.accentC, w)
+		},
+	}
+	if cards == 4 {
+		top = append(top, func(w int) string { return m.sparkCard(w, true) })
+	}
+	b.WriteString(tileRows(mw, 1, top) + "\n")
 
 	items := m.timeline()
 	days := byDay(items)
 	if m.homeLanes {
-		return b.String() + m.lanesView(items, mw, mh-6)
+		return b.String() + m.lanesView(items, mw, mh-7)
 	}
 	if m.homeCal {
-		return b.String() + m.monthGrid(days, mw, mh-6)
+		return b.String() + m.monthGrid(days, mw, mh-7)
 	}
-	listH := mh - 7
+	listH := mh - 8
 	if m.homeView == 0 {
 		// the stats page scrolls as a whole: j/k, page keys, the wheel
 		lines := strings.Split(b.String()+m.fullDashboard(mw), "\n")

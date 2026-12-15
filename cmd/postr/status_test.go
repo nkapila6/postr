@@ -268,3 +268,46 @@ func TestVersionWithCommit(t *testing.T) {
 		t.Fatal("same version, different commits must not look the same")
 	}
 }
+
+func TestSameBuild(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"v0.0.4 (19d00e7)", "v0.0.4 (19d00e7)", true},
+		{"v0.0.4 (19d00e7)", "v0.0.4 (4f8dbfa)", false},
+		{"v0.0.4", "v0.0.4 (66f8874)", true}, // scheduler from before commits were recorded
+		{"v0.0.3", "v0.0.4 (66f8874)", false},
+	}
+	for _, c := range cases {
+		if got := sameBuild(c.a, c.b); got != c.want {
+			t.Errorf("sameBuild(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+// 2026-12-15: a post held as a duplicate showed as "failed".
+func TestJobStateHeld(t *testing.T) {
+	j := &queue.Job{Status: queue.Failed, Duplicate: true}
+	if got := jobState(j); got != "held" {
+		t.Fatalf("held duplicate shows as %q", got)
+	}
+	j.Duplicate = false
+	if got := jobState(j); got != "failed" {
+		t.Fatalf("plain failure shows as %q", got)
+	}
+}
+
+// tiles in a row fill the width exactly, so rows line up edge to edge
+func TestSpread(t *testing.T) {
+	for _, c := range [][2]int{{158, 5}, {158, 4}, {100, 3}, {31, 1}} {
+		ws := spread(c[0], c[1])
+		sum := len(ws) - 1
+		for _, w := range ws {
+			sum += w
+		}
+		if sum != c[0] {
+			t.Errorf("spread(%d, %d) = %v, uses %d columns", c[0], c[1], ws, sum)
+		}
+	}
+}

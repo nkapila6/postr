@@ -125,6 +125,10 @@ func (m *app) scheduler() (bool, bool) {
 	if time.Since(m.schedAt) > 10*time.Second {
 		m.schedOK, m.schedKnown = daemonRunning()
 		m.schedAt = time.Now()
+		m.schedLabel = ""
+		if st, ok := readDaemonState(); ok && m.schedOK && pidAlive(st.PID) {
+			m.schedLabel = st.label()
+		}
 	}
 	return m.schedOK, m.schedKnown
 }

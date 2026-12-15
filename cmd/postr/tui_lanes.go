@@ -109,12 +109,12 @@ func (m *app) lanesView(items []tlItem, mw, mh int) string {
 	var grid []string
 	for r, acct := range l.accts {
 		p, name, _ := strings.Cut(acct, ":")
-		label := lipgloss.NewStyle().Foreground(m.st.platformColor(p)).Render(platformShort(p)) + " " + oneLine(name, l.labelW-5)
+		label := lipgloss.NewStyle().Foreground(m.acctColor(p, name)).Render("● "+platformShort(p)) + " " + oneLine(name, l.labelW-7)
 		line := lipgloss.NewStyle().Width(l.labelW).Render(label)
 		for c := 0; c < l.cols; c++ {
 			d := l.first.AddDate(0, 0, c)
 			its := cells[acct][dayKey(d)]
-			cell := m.laneCell(p, its, d)
+			cell := m.laneCell(p, name, its, d)
 			if r == l.row && c == l.col {
 				cell = lipgloss.NewStyle().Reverse(true).Render(mouseAnsiRe.ReplaceAllString(cell, ""))
 			}
@@ -137,19 +137,20 @@ func platformShort(p string) string {
 	return map[string]string{"youtube": "YT", "instagram": "IG", "linkedin": "LI"}[p]
 }
 
-func (m *app) laneCell(platform string, its []tlItem, d time.Time) string {
+func (m *app) laneCell(platform, name string, its []tlItem, d time.Time) string {
 	if len(its) == 0 {
 		return m.st.muted.Render(" · ")
 	}
-	c := lipgloss.NewStyle().Foreground(m.st.platformColor(platform))
-	failed := false
+	c := lipgloss.NewStyle().Foreground(m.acctColor(platform, name))
 	for _, it := range its {
-		if it.state == "failed" {
-			failed = true
+		switch it.state {
+		case "failed":
+			c = lipgloss.NewStyle().Foreground(m.st.badC)
+		case "held":
+			if c.GetForeground() != m.st.badC {
+				c = lipgloss.NewStyle().Foreground(m.st.warnC)
+			}
 		}
-	}
-	if failed {
-		c = lipgloss.NewStyle().Foreground(m.st.badC)
 	}
 	mark := "●"
 	if d.Before(midnight(time.Now())) {

@@ -28,11 +28,15 @@ type styles struct {
 	okC, warnC, badC, onAccentC color.Color
 	fgC                         color.Color
 	ytC, igC, liC               color.Color
+	acctC                       []color.Color // one per account, in m.home.accounts order
 }
 
 // themePalette is one theme: each colour as {light, dark}.
 type themePalette struct {
 	accent, muted, line, fg, bg, ok, warn, bad, yt, ig, li, onAccent [2]string
+	// accounts tells accounts apart in charts and tiles. No reds: red means
+	// something broke.
+	accounts [][2]string
 }
 
 var themes = map[string]themePalette{
@@ -42,6 +46,8 @@ var themes = map[string]themePalette{
 		ok: [2]string{"#1A7F37", "#3FB950"}, warn: [2]string{"#9A6700", "#D29922"}, bad: [2]string{"#CF222E", "#F85149"},
 		yt: [2]string{"#CC0000", "#FF4E45"}, ig: [2]string{"#C13584", "#F56EB3"}, li: [2]string{"#0A66C2", "#4C9AFF"},
 		onAccent: [2]string{"#FFFFFF", "#FFFFFF"},
+		accounts: [][2]string{{"#6D28D9", "#A78BFA"}, {"#0F766E", "#39C5BB"}, {"#9A6700", "#E3B341"}, {"#0969DA", "#79C0FF"},
+			{"#BF3989", "#F778BA"}, {"#BC4C00", "#FFA657"}, {"#1A7F37", "#56D364"}, {"#8250DF", "#D2A8FF"}},
 	},
 	// Latte for light terminals, Mocha for dark
 	"catppuccin": {
@@ -50,6 +56,8 @@ var themes = map[string]themePalette{
 		ok: [2]string{"#40A02B", "#A6E3A1"}, warn: [2]string{"#DF8E1D", "#F9E2AF"}, bad: [2]string{"#D20F39", "#F38BA8"},
 		yt: [2]string{"#E64553", "#EBA0AC"}, ig: [2]string{"#EA76CB", "#F5C2E7"}, li: [2]string{"#1E66F5", "#89B4FA"},
 		onAccent: [2]string{"#EFF1F5", "#1E1E2E"},
+		accounts: [][2]string{{"#8839EF", "#CBA6F7"}, {"#179299", "#94E2D5"}, {"#DF8E1D", "#F9E2AF"}, {"#1E66F5", "#89B4FA"},
+			{"#EA76CB", "#F5C2E7"}, {"#FE640B", "#FAB387"}, {"#209FB5", "#74C7EC"}, {"#40A02B", "#A6E3A1"}},
 	},
 	"gruvbox": {
 		accent: [2]string{"#AF3A03", "#FE8019"}, muted: [2]string{"#7C6F64", "#A89984"}, line: [2]string{"#D5C4A1", "#504945"},
@@ -57,6 +65,8 @@ var themes = map[string]themePalette{
 		ok: [2]string{"#79740E", "#B8BB26"}, warn: [2]string{"#B57614", "#FABD2F"}, bad: [2]string{"#9D0006", "#FB4934"},
 		yt: [2]string{"#CC241D", "#FB4934"}, ig: [2]string{"#B16286", "#D3869B"}, li: [2]string{"#076678", "#83A598"},
 		onAccent: [2]string{"#FBF1C7", "#282828"},
+		accounts: [][2]string{{"#8F3F71", "#D3869B"}, {"#427B58", "#8EC07C"}, {"#B57614", "#FABD2F"}, {"#076678", "#83A598"},
+			{"#AF3A03", "#FE8019"}, {"#79740E", "#B8BB26"}, {"#7C6F64", "#D5C4A1"}},
 	},
 	"nord": {
 		accent: [2]string{"#5E81AC", "#88C0D0"}, muted: [2]string{"#4C566A", "#7B88A1"}, line: [2]string{"#D8DEE9", "#3B4252"},
@@ -64,6 +74,8 @@ var themes = map[string]themePalette{
 		ok: [2]string{"#5B7A3E", "#A3BE8C"}, warn: [2]string{"#B5872E", "#EBCB8B"}, bad: [2]string{"#BF616A", "#BF616A"},
 		yt: [2]string{"#BF616A", "#D08770"}, ig: [2]string{"#B48EAD", "#B48EAD"}, li: [2]string{"#5E81AC", "#81A1C1"},
 		onAccent: [2]string{"#ECEFF4", "#2E3440"},
+		accounts: [][2]string{{"#5E81AC", "#88C0D0"}, {"#B48EAD", "#B48EAD"}, {"#B5872E", "#EBCB8B"}, {"#3E8A86", "#8FBCBB"},
+			{"#C0704F", "#D08770"}, {"#5B7A3E", "#A3BE8C"}, {"#2E5A88", "#81A1C1"}},
 	},
 	// greys, with colour only where it means something
 	"mono": {
@@ -72,10 +84,22 @@ var themes = map[string]themePalette{
 		ok: [2]string{"#1A7F37", "#3FB950"}, warn: [2]string{"#9A6700", "#D29922"}, bad: [2]string{"#CF222E", "#F85149"},
 		yt: [2]string{"#555555", "#BBBBBB"}, ig: [2]string{"#555555", "#BBBBBB"}, li: [2]string{"#555555", "#BBBBBB"},
 		onAccent: [2]string{"#FFFFFF", "#000000"},
+		accounts: [][2]string{{"#111111", "#EEEEEE"}, {"#555555", "#AAAAAA"}, {"#888888", "#777777"}, {"#333333", "#CCCCCC"},
+			{"#666666", "#999999"}},
+	},
+	// the docs site and nkapila.me: slate blue, sage, warm paper
+	"nkapila": {
+		accent: [2]string{"#284B63", "#7B97AA"}, muted: [2]string{"#6E6E6E", "#9A9A9E"}, line: [2]string{"#E2E0E0", "#302E30"},
+		fg: [2]string{"#2B2B2B", "#EBEBEC"}, bg: [2]string{"#FAF8F8", "#161618"},
+		ok: [2]string{"#4F7A6F", "#84A59D"}, warn: [2]string{"#A0782C", "#D9B26F"}, bad: [2]string{"#B5483D", "#E07A6F"},
+		yt: [2]string{"#B5483D", "#E07A6F"}, ig: [2]string{"#8E4E73", "#C995B4"}, li: [2]string{"#3D6E8F", "#8FB3C9"},
+		onAccent: [2]string{"#FAF8F8", "#161618"},
+		accounts: [][2]string{{"#284B63", "#7B97AA"}, {"#5E8478", "#84A59D"}, {"#A0782C", "#D9B26F"}, {"#7D5A7D", "#B58DB5"},
+			{"#9A6A4A", "#C99A7A"}, {"#4C7A99", "#9FB7C9"}, {"#6B6B3A", "#B5B58A"}},
 	},
 }
 
-var themeOrder = []string{"default", "catppuccin", "gruvbox", "nord", "mono"}
+var themeOrder = []string{"default", "catppuccin", "gruvbox", "nord", "mono", "nkapila"}
 
 // theme is picked with POSTR_THEME, or from the command palette for this run.
 var theme = func() string {
@@ -92,7 +116,12 @@ func newStyles(dark bool) styles {
 	accent, muted, line, fg := c(p.accent), c(p.muted), c(p.line), c(p.fg)
 	okC, warnC, badC := c(p.ok), c(p.warn), c(p.bad)
 	onAccent := c(p.onAccent)
+	var accts []color.Color
+	for _, a := range p.accounts {
+		accts = append(accts, c(a))
+	}
 	return styles{
+		acctC:   accts,
 		accentC: accent, mutedC: muted, lineC: line,
 		bgC: c(p.bg), onAccentC: onAccent, fgC: fg,
 		okC: okC, warnC: warnC, badC: badC,
@@ -198,6 +227,27 @@ func (st *styles) platformColor(p string) color.Color {
 		return st.liC
 	}
 	return nil
+}
+
+// acctIndex is an account's slot in m.home.accounts, the order its colour
+// comes from. Unknown accounts land after the known ones.
+func (m *app) acctIndex(platform, name string) int {
+	n := 0
+	for i, a := range m.home.accounts {
+		if a.platform == platform && a.name == name {
+			return i
+		}
+		n = i + 1
+	}
+	return n
+}
+
+// acctColor is the account's own colour, the same in every chart and tile.
+func (m *app) acctColor(platform, name string) color.Color {
+	if len(m.st.acctC) == 0 {
+		return m.st.platformColor(platform)
+	}
+	return m.st.acctC[m.acctIndex(platform, name)%len(m.st.acctC)]
 }
 
 // pill is a small solid label, e.g. a status.
