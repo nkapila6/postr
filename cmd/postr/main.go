@@ -66,7 +66,7 @@ const usage = `postr - schedule posts to YouTube, Instagram and LinkedIn from th
   postr summary                              the last 7 days: posts, views and likes gained, best post
   postr queue align ig:NAME --to yt:NAME     move posts to the day the same clip goes out elsewhere
   postr run [--once] [--every 30s]          the scheduler, in the foreground
-  postr daemon install|uninstall|status     the scheduler at login (macOS); install waits for a post in progress
+  postr daemon install|uninstall|status     the scheduler at login (macOS, Linux); install waits for a post in progress
   postr update [--force]                    update to the latest release and restart the scheduler on it
   postr config [get KEY | set KEY VALUE | reset KEY]   settings: theme, charts, images, notify, keys, start, every
   postr help [--json]                       this, or as JSON for the docs site

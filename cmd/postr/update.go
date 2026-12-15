@@ -65,10 +65,11 @@ func cmdUpdate(ctx context.Context, args []string) error {
 		return nil
 	}
 	fmt.Printf("postr %s -> %s\n", before, after)
-	if runtime.GOOS != "darwin" {
+	svc, err := newService()
+	if err != nil {
 		return nil
 	}
-	if _, err := os.Stat(agentPlistPath()); err != nil {
+	if _, err := os.Stat(svc.file); err != nil {
 		return nil // no scheduler installed, nothing to restart
 	}
 	// the new binary installs itself, so its own install guards run
@@ -247,9 +248,4 @@ func binVersion(ctx context.Context, exe string) string {
 		return "unknown"
 	}
 	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(out)), "postr"))
-}
-
-func agentPlistPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "LaunchAgents", agentLabel+".plist")
 }

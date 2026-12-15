@@ -7,8 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -146,13 +144,14 @@ func submit(ctx context.Context, s *post.Spec) error {
 	return perr
 }
 
-// daemonRunning reports whether the launchd agent is loaded. Off macOS we can't tell.
+// daemonRunning reports whether the scheduler service is loaded. The second
+// result is false where we can't tell.
 func daemonRunning() (bool, bool) {
-	if runtime.GOOS != "darwin" {
+	svc, err := newService()
+	if err != nil {
 		return false, false
 	}
-	err := exec.Command("launchctl", "print", fmt.Sprintf("gui/%d/%s", os.Getuid(), agentLabel)).Run()
-	return err == nil, true
+	return svc.loaded(), true
 }
 
 func warnNoDaemon() {

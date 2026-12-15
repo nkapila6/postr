@@ -21,21 +21,91 @@ import (
 
 const agentLabel = "dev.postr.agent"
 
-// cmdDaemon manages a launchd LaunchAgent: started at login, restarted if it dies.
-// LaunchAgents (unlike LaunchDaemons) run as you, in your session, no root needed.
-func cmdDaemon(args []string) error {
-	if runtime.GOOS != "darwin" {
-		return errors.New("daemon install is macOS only; elsewhere run `postr run` from a systemd user unit or similar")
+// service is the OS's way of keeping the scheduler running: a launchd
+// LaunchAgent on macOS, a systemd user service on Linux. Both run as you,
+// start at login and restart it if it dies; no root needed.
+type service struct {
+	file, logPath string
+	body          func(exe string) []byte
+	load          func() error // start it from file
+	unload        func()       // stop it; fine if it wasn't running
+	loaded        func() bool
+	removed       func() // after file is deleted
+	status        func() bool
+	tip           func() // printed after an install
+}
+
+func newService() (service, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return service{}, err
 	}
+	switch runtime.GOOS {
+	case "darwin":
+		return launchdService(home), nil
+	case "linux":
+		return systemdService(home)
+	}
+	return service{}, fmt.Errorf("daemon install works on macOS and Linux; on %s run `postr run` under your own service manager", runtime.GOOS)
+}
+
+// logPath is where the scheduler's log goes.
+func logPath() string {
+	home, _ := os.UserHomeDir()
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Logs", "postr.log")
+	}
+	state := os.Getenv("XDG_STATE_HOME")
+	if state == "" {
+		state = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(state, "postr", "postr.log")
+}
+
+func launchdService(home string) service {
+	domain := fmt.Sprintf("gui/%d", os.Getuid())
+	target := domain + "/" + agentLabel
+	s := service{
+		file:    filepath.Join(home, "Library", "LaunchAgents", agentLabel+".plist"),
+		logPath: logPath(),
+		unload:  func() { exec.Command("launchctl", "bootout", target).Run() },
+		loaded:  func() bool { return exec.Command("launchctl", "print", target).Run() == nil },
+		removed: func() {},
+		tip:     func() {},
+	}
+	s.body = func(exe string) []byte { return agentPlist(exe, s.logPath) }
+	s.load = func() error {
+		if out, err := exec.Command("launchctl", "bootstrap", domain, s.file).CombinedOutput(); err != nil {
+			return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
+		}
+		return nil
+	}
+	s.status = func() bool {
+		out, err := exec.Command("launchctl", "print", target).CombinedOutput()
+		if err != nil {
+			return false
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			l := strings.TrimSpace(line)
+			if strings.HasPrefix(l, "state =") || strings.HasPrefix(l, "pid =") ||
+				strings.HasPrefix(l, "last exit code =") || strings.HasPrefix(l, "program =") {
+				fmt.Println(l)
+			}
+		}
+		return true
+	}
+	return s
+}
+
+// cmdDaemon installs, removes or reports on the scheduler service.
+func cmdDaemon(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: postr daemon install|uninstall|status")
 	}
-	home, err := os.UserHomeDir()
+	svc, err := newService()
 	if err != nil {
 		return err
 	}
-	plist := filepath.Join(home, "Library", "LaunchAgents", agentLabel+".plist")
-	domain := fmt.Sprintf("gui/%d", os.Getuid())
 
 	switch args[0] {
 	case "install":
@@ -49,7 +119,7 @@ func cmdDaemon(args []string) error {
 		if exe, err = agentExe(exe); err != nil {
 			return err
 		}
-		return installAgent(exe, plist, filepath.Join(home, "Library", "Logs", "postr.log"), domain, *force)
+		return installService(svc, exe, *force)
 
 	case "uninstall":
 		release, err := quiesce(false)
@@ -57,27 +127,20 @@ func cmdDaemon(args []string) error {
 		if err != nil {
 			return err
 		}
-		exec.Command("launchctl", "bootout", domain+"/"+agentLabel).Run()
-		if err := os.Remove(plist); err != nil && !errors.Is(err, os.ErrNotExist) {
+		svc.unload()
+		if err := os.Remove(svc.file); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		svc.removed()
 		fmt.Println("uninstalled")
 		return nil
 
 	case "status":
-		out, err := exec.Command("launchctl", "print", domain+"/"+agentLabel).CombinedOutput()
-		if err != nil {
+		if !svc.status() {
 			fmt.Println("not loaded")
 			return nil
 		}
-		for _, line := range strings.Split(string(out), "\n") {
-			l := strings.TrimSpace(line)
-			if strings.HasPrefix(l, "state =") || strings.HasPrefix(l, "pid =") ||
-				strings.HasPrefix(l, "last exit code =") || strings.HasPrefix(l, "program =") {
-				fmt.Println(l)
-			}
-		}
-		// launchd knows the binary path, not which build is behind it
+		// the service manager knows the binary path, not which build is behind it
 		if st, ok := readDaemonState(); ok && pidAlive(st.PID) {
 			fmt.Printf("version = %s\n", st.label())
 		}
@@ -86,9 +149,9 @@ func cmdDaemon(args []string) error {
 	return fmt.Errorf("unknown daemon command %q", args[0])
 }
 
-// installAgent writes the plist and (re)starts the scheduler, without
+// installService writes the service file and (re)starts the scheduler, without
 // cutting off a post that's going out and without downgrading it by accident.
-func installAgent(exe, plist, logPath, domain string, force bool) error {
+func installService(svc service, exe string, force bool) error {
 	old, running := readDaemonState()
 	running = running && pidAlive(old.PID)
 	if running && !force {
@@ -101,35 +164,36 @@ func installAgent(exe, plist, logPath, domain string, force bool) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
-		return err
+	for _, d := range []string{filepath.Dir(svc.file), filepath.Dir(svc.logPath)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
 	}
-	if err := os.WriteFile(plist, agentPlist(exe, logPath), 0o644); err != nil {
+	if err := os.WriteFile(svc.file, svc.body(exe), 0o644); err != nil {
 		return err
 	}
 	markPlannedRestart()
-	// bootout first so reinstalling picks up a new binary path; it's fine if it wasn't loaded
-	exec.Command("launchctl", "bootout", domain+"/"+agentLabel).Run()
-	// bootout returns before the job is gone, and bootstrapping over it fails with error 5
-	waitUnloaded(func() bool {
-		return exec.Command("launchctl", "print", domain+"/"+agentLabel).Run() == nil
-	}, 10*time.Second, 200*time.Millisecond)
+	// stop first so reinstalling picks up a new binary path
+	svc.unload()
+	// stopping returns before the job is gone, and starting over it fails
+	waitUnloaded(svc.loaded, 10*time.Second, 200*time.Millisecond)
 	release() // the new scheduler must not start out holding
-	if out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
-		return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
+	if err := svc.load(); err != nil {
+		return err
 	}
 	now, ok := waitStarted(old.PID, 15*time.Second)
 	if !ok {
-		return fmt.Errorf("installed %s but the scheduler didn't report in within 15s. Check %s", plist, logPath)
+		return fmt.Errorf("installed %s but the scheduler didn't report in within 15s. Check %s", svc.file, svc.logPath)
 	}
 	from := ""
 	if running && old.label() != now.label() {
 		from = fmt.Sprintf(", was %s", old.label())
 	}
-	fmt.Printf("installed %s\nbinary:    %s\nscheduler: %s running, pid %d%s\nlogs:      %s\n", plist, exe, now.label(), now.PID, from, logPath)
+	fmt.Printf("installed %s\nbinary:    %s\nscheduler: %s running, pid %d%s\nlogs:      %s\n", svc.file, exe, now.label(), now.PID, from, svc.logPath)
 	if now.label() != fullVersion() {
 		fmt.Printf("note: the scheduler runs %s but this binary is %s; %s may point at another build\n", now.label(), fullVersion(), exe)
 	}
+	svc.tip()
 	return nil
 }
 
@@ -259,7 +323,12 @@ func agentPath() string {
 			}
 		}
 	}
-	for _, d := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"} {
+	home, _ := os.UserHomeDir()
+	brew := "/opt/homebrew/bin"
+	if runtime.GOOS == "linux" {
+		brew = "/home/linuxbrew/.linuxbrew/bin"
+	}
+	for _, d := range []string{brew, filepath.Join(home, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"} {
 		add(d)
 	}
 	return strings.Join(dirs, ":")
@@ -340,5 +409,5 @@ func crashLoopGuard(store *queue.Store, now time.Time) {
 			}
 		}
 	}
-	desktopNotify("Scheduler keeps crashing", fmt.Sprintf("restarted %d times in %s, paused %s. Check %s, then postr queue resume", limit-1, window, strings.Join(held, ", "), "~/Library/Logs/postr.log"))
+	desktopNotify("Scheduler keeps crashing", fmt.Sprintf("restarted %d times in %s, paused %s. Check %s, then postr queue resume", limit-1, window, strings.Join(held, ", "), logPath()))
 }

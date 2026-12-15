@@ -571,7 +571,7 @@ func (m *app) viewAccounts(mw int) string {
 	case known:
 		b.WriteString(m.st.warn.Render("off") + m.st.muted.Render("  queued posts won't go out until you turn it on (i)") + "\n")
 	default:
-		b.WriteString(m.st.muted.Render("macOS only; elsewhere run `postr run` as a service") + "\n")
+		b.WriteString(m.st.muted.Render("needs macOS or Linux with systemd; elsewhere run `postr run` as a service") + "\n")
 	}
 	b.WriteString(m.st.muted.Render("i turn on   u turn off   g post what's due now   l show its log") + "\n")
 	b.WriteString("\n" + m.st.muted.Render("postr "+version+", data in "+shortPath(configDir())) + "\n")
@@ -625,8 +625,7 @@ func (m *app) keyAccounts(key string) tea.Cmd {
 		return m.restoreForm()
 	case "l":
 		return m.run("Scheduler log", scrMain, func() error {
-			home, _ := os.UserHomeDir()
-			b, err := os.ReadFile(filepath.Join(home, "Library", "Logs", "postr.log"))
+			b, err := os.ReadFile(logPath())
 			if err != nil {
 				return err
 			}
