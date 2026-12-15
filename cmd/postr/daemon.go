@@ -279,7 +279,7 @@ func agentPlist(exe, logPath string) []byte {
 	// Client secrets aren't needed here: they're saved with the token at auth time.
 	var env strings.Builder
 	fmt.Fprintf(&env, "\t\t<key>PATH</key><string>%s</string>\n", esc(agentPath()))
-	for _, k := range []string{"POSTR_HOME", "POSTR_LINKEDIN_VERSION", "POSTR_NOTIFY"} {
+	for _, k := range []string{"POSTR_HOME", "POSTR_LINKEDIN_VERSION", "POSTR_NOTIFY", "POSTR_WEBHOOK"} {
 		if v := os.Getenv(k); v != "" {
 			fmt.Fprintf(&env, "\t\t<key>%s</key><string>%s</string>\n", k, esc(v))
 		}
@@ -336,9 +336,11 @@ func agentPath() string {
 
 // desktopNotify shows a macOS notification. Title and message go in as argv,
 // never spliced into the script, so post text can't inject AppleScript.
-// The notify setting (or POSTR_NOTIFY) set to off keeps it to the log.
+// The notify setting (or POSTR_NOTIFY) set to off keeps it to the log; the
+// webhook, if set, gets it either way.
 func desktopNotify(title, msg string) {
 	log.Printf("%s: %s", title, msg)
+	webhookNotify(title, msg)
 	if settingValue("notify") == "off" {
 		return
 	}

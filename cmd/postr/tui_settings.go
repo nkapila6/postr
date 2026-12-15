@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"image/color"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 )
 
 func (m *app) viewSettings(mw, mh int) string {
@@ -19,6 +21,9 @@ func (m *app) viewSettings(mw, mh int) string {
 		v, src := setting(d.key)
 		from[i] = src
 		where := map[string]string{"env": d.env + " is set", "file": "saved", "default": "default"}[src]
+		if d.key == "webhook" {
+			v = maskURL(v) // the path is the secret
+		}
 		rows[i] = []string{d.key, v, where, d.help}
 	}
 	table := m.rowsView([]string{"SETTING", "VALUE", "FROM", "WHAT IT DOES"}, rows, mw, mh-6,
@@ -42,6 +47,12 @@ func (m *app) keySettings(key string) tea.Cmd {
 		return nil
 	}
 	d := settingDefs[min(m.sel[tabSettings], len(settingDefs)-1)]
+	if d.key == "webhook" && key != "r" {
+		if key == "enter" || key == "right" || key == "l" || key == "space" {
+			return m.webhookForm()
+		}
+		return nil
+	}
 	var next string
 	switch key {
 	case "enter", "right", "l", "space":
@@ -109,4 +120,37 @@ func (m *app) restartForEvery(then func() tea.Cmd) tea.Cmd {
 	m.schedAt = m.schedAt.AddDate(-1, 0, 0) // check again after the restart
 	return m.run("Restarting the scheduler to check every "+v, scrMain,
 		func() error { return cmdDaemon([]string{"install"}) }, then)
+}
+
+// webhookForm takes a URL; empty turns it off. Saving sends a test message.
+// The description stays one line: in huh a wrapped one hides the input.
+func (m *app) webhookForm() tea.Cmd {
+	if _, src := setting("webhook"); src == "env" {
+		m.flash = "POSTR_WEBHOOK is set in your environment, which wins. Unset it to change webhook here"
+		return nil
+	}
+	v := webhookURL()
+	return m.showForm("Webhook", scrMain,
+		func() tea.Cmd {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				if err := saveSetting("webhook", ""); err != nil {
+					return m.fail("Settings", err)
+				}
+				m.flash = "webhook = off"
+				return nil
+			}
+			if err := saveSetting("webhook", v); err != nil {
+				return m.fail("Settings", err)
+			}
+			return m.run("Sending a test message to "+maskURL(v), scrMain, testWebhook, nil)
+		},
+		huh.NewGroup(huh.NewInput().Title("Webhook URL").
+			Description("ntfy, Slack, Discord or your own URL. Empty turns it off.").
+			Value(&v).Validate(func(s string) error {
+			if s = strings.TrimSpace(s); s == "" {
+				return nil
+			}
+			return validWebhook(s)
+		})))
 }

@@ -35,6 +35,8 @@ var settingDefs = []settingDef{
 	{key: "notify", env: "POSTR_NOTIFY", help: "desktop notifications from the scheduler", choices: []string{"on", "off"}},
 	{key: "keys", help: "the keys panel when postr opens; ? toggles it", choices: []string{"hidden", "shown"}},
 	{key: "start", help: "the mode postr opens in; D switches", choices: []string{"dry-run", "live"}},
+	{key: "webhook", env: "POSTR_WEBHOOK", help: "a URL that gets posted, failed and held notices too: ntfy, Slack, Discord or your own",
+		choices: []string{"off"}, valid: validWebhook},
 	{key: "every", help: "how often the scheduler checks the queue", choices: []string{"30s", "1m", "5m", "15m", "30m", "1h", "15s"},
 		valid: validEvery, restart: true},
 }
@@ -176,6 +178,9 @@ func cmdConfig(args []string) error {
 			case "default":
 				note = "  (default)"
 			}
+			if d.key == "webhook" {
+				v = maskURL(v)
+			}
 			fmt.Printf("%-7s %-9s%s\n", d.key, v, note)
 		}
 		return nil
@@ -197,7 +202,10 @@ func cmdConfig(args []string) error {
 		if err := saveSetting(args[1], args[2]); err != nil {
 			return err
 		}
-		return configNote(args[1])
+		if err := configNote(args[1]); err != nil || args[1] != "webhook" || args[2] == "off" {
+			return err
+		}
+		return testWebhook()
 	case "reset":
 		if len(args) != 2 {
 			return errors.New("usage: postr config reset KEY")
@@ -221,5 +229,17 @@ func configNote(key string) error {
 	if d.restart {
 		fmt.Println("the scheduler reads this when it starts: postr daemon install restarts it")
 	}
+	return nil
+}
+
+func testWebhook() error {
+	u := webhookURL()
+	if u == "" {
+		return nil
+	}
+	if err := sendWebhook(u, "Webhook works", "postr will send posted, failed and held notices here"); err != nil {
+		return fmt.Errorf("saved, but the test message didn't go through: %v", err)
+	}
+	fmt.Println("sent a test message")
 	return nil
 }
