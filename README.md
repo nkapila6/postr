@@ -47,7 +47,7 @@ Nothing posts without a review screen first. postr starts in **DRY RUN** (enter 
 
 ## The app
 
-Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The bottom line shows a few keys, `?` opens all of them.
+Seven tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts, Settings. The bottom line shows a few keys, `?` opens all of them.
 
 **Home views**
 
@@ -198,13 +198,27 @@ postr update                            # --force for a release rebuilt under th
 
 ## Settings
 
-| Variable | Does |
-|---|---|
-| `POSTR_THEME` | `default`, `catppuccin`, `gruvbox`, `nord`, `mono`, `nkapila` (the docs site's colours) |
-| `POSTR_CHARTS` | `braille` (default), `blocks` or `ascii`, for fonts that draw braille badly |
-| `POSTR_IMAGES` | `kitty`, `blocks` or `off` (kitty and Ghostty get real images) |
-| `POSTR_NOTIFY` | `off` mutes desktop notifications |
-| `POSTR_HOME` | where postr keeps its files, default `~/.config/postr` |
+The Settings tab (7) changes them in place: enter for the next choice, `r` for the default. From a shell it's `postr config`:
+
+```sh
+postr config                    # every setting, and where its value comes from
+postr config set theme nkapila
+postr config reset theme
+```
+
+They're saved in `~/.config/postr/settings.json`. Where a setting has an environment variable, the variable wins over the file.
+
+| Setting | Variable | Does |
+|---|---|---|
+| `theme` | `POSTR_THEME` | `default`, `catppuccin`, `gruvbox`, `nord`, `mono`, `nkapila` (the docs site's colours) |
+| `charts` | `POSTR_CHARTS` | `braille` (default), `blocks` or `ascii`, for fonts that draw braille badly |
+| `images` | `POSTR_IMAGES` | `auto`, `kitty`, `blocks` or `off` (auto gives kitty and Ghostty real images) |
+| `notify` | `POSTR_NOTIFY` | `off` mutes desktop notifications |
+| `keys` | | `shown` opens postr with the keys panel up; `?` toggles it either way |
+| `start` | | `live` opens postr out of dry run; `D` switches either way |
+| `every` | | how often the scheduler checks the queue, `30s` by default; changing it in the app restarts the scheduler |
+
+`POSTR_HOME` moves postr's files, default `~/.config/postr`.
 
 ## Limits
 
