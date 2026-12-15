@@ -28,6 +28,8 @@ func (m *app) tabKeys() []kb {
 		return []kb{{"a", "add account"}, {"enter", "log in again"}, {"i", "scheduler on"},
 			{"u", "scheduler off"}, {"g", "post what's due now"}, {"l", "scheduler log"},
 			{"p", "pause/resume account"}, {"b", "back up to a file"}, {"B", "restore a backup"}}
+	case tabSettings:
+		return []kb{{"enter", "next choice"}, {"left", "previous choice"}, {"r", "back to default"}}
 	}
 	if m.homeLanes {
 		return []kb{{"arrows", "move"}, {"< >", "week"}, {"t", "today"}, {"enter", "open"}, {"L", "back"}, {"c", "month calendar"}}
@@ -41,7 +43,7 @@ func (m *app) tabKeys() []kb {
 }
 
 func (m *app) navKeys() []kb {
-	k := []kb{{"1-6", "go to tab"}, {"tab", "next tab"}, {"shift+tab", "previous tab"}}
+	k := []kb{{"1-7", "go to tab"}, {"tab", "next tab"}, {"shift+tab", "previous tab"}}
 	if p := tabPlatform(m.tab); p != "" && len(m.platformAccounts(p)) > 1 {
 		k = append(k, kb{"[ ]", "switch account"})
 	}

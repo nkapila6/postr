@@ -267,10 +267,10 @@ func agentPath() string {
 
 // desktopNotify shows a macOS notification. Title and message go in as argv,
 // never spliced into the script, so post text can't inject AppleScript.
-// POSTR_NOTIFY=off keeps it to the log.
+// The notify setting (or POSTR_NOTIFY) set to off keeps it to the log.
 func desktopNotify(title, msg string) {
 	log.Printf("%s: %s", title, msg)
-	if os.Getenv("POSTR_NOTIFY") == "off" {
+	if settingValue("notify") == "off" {
 		return
 	}
 	if runtime.GOOS != "darwin" {

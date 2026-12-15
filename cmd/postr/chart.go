@@ -6,7 +6,6 @@ package main
 
 import (
 	"image/color"
-	"os"
 	"strconv"
 	"strings"
 
@@ -14,17 +13,19 @@ import (
 	"tuios.dev/plot"
 )
 
-// chartMode is braille by default; POSTR_CHARTS=blocks or ascii for fonts
-// and terminals that draw braille badly.
-var chartMode = func() plot.Mode {
-	switch os.Getenv("POSTR_CHARTS") {
+// chartMode is braille by default; the charts setting (or POSTR_CHARTS)
+// picks blocks or ascii for fonts and terminals that draw braille badly.
+var chartMode = chartsMode(settingValue("charts"))
+
+func chartsMode(v string) plot.Mode {
+	switch v {
 	case "blocks":
 		return plot.Blocks
 	case "ascii":
 		return plot.ASCII
 	}
 	return plot.Braille
-}()
+}
 
 func (m *app) roleColor(r plot.Role) color.Color {
 	base, k := r.Faded()

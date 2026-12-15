@@ -2,7 +2,6 @@ package main
 
 import (
 	"image/color"
-	"os"
 	"regexp"
 	"strings"
 
@@ -101,13 +100,9 @@ var themes = map[string]themePalette{
 
 var themeOrder = []string{"default", "catppuccin", "gruvbox", "nord", "mono", "nkapila"}
 
-// theme is picked with POSTR_THEME, or from the command palette for this run.
-var theme = func() string {
-	if t := os.Getenv("POSTR_THEME"); themes[t].accent[0] != "" {
-		return t
-	}
-	return "default"
-}()
+// theme comes from the theme setting (POSTR_THEME wins), or the command
+// palette for this run.
+var theme = settingValue("theme")
 
 func newStyles(dark bool) styles {
 	ld := lipgloss.LightDark(dark)

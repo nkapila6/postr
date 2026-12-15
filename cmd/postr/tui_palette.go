@@ -88,7 +88,7 @@ func (m *app) palEntries() []palEntry {
 	)
 	for _, t := range themeOrder {
 		t := t
-		e = append(e, palEntry{"theme", "Theme: " + t + " (this run; POSTR_THEME=" + t + " keeps it)", func() tea.Cmd {
+		e = append(e, palEntry{"theme", "Theme: " + t + " (this run; Settings, 7, keeps it)", func() tea.Cmd {
 			theme = t
 			m.st = newStyles(m.st.dark)
 			m.flash = "theme " + t

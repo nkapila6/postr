@@ -48,10 +48,11 @@ const (
 	tabLI
 	tabQueue
 	tabAccounts
+	tabSettings
 	nTabs
 )
 
-var tabNames = [nTabs]string{"Home", "YouTube", "Instagram", "LinkedIn", "Queue", "Accounts"}
+var tabNames = [nTabs]string{"Home", "YouTube", "Instagram", "LinkedIn", "Queue", "Accounts", "Settings"}
 
 // tabPlatform maps a platform tab to its platform name, "" for the others.
 func tabPlatform(t int) string {
@@ -263,7 +264,7 @@ func cmdTUI(ctx context.Context) error {
 		acc: map[string]int{}, ytC: map[string]*youtube.Client{}, ytVids: map[string][]youtube.Video{},
 		igMedia: map[string][]instagram.Media{}, igQuota: map[string][2]int{},
 		liRows: map[string][]liRow{}, liNote: map[string]string{},
-		errs: map[string]error{}, loading: map[string]bool{}, dry: true, calDay: midnight(time.Now()),
+		errs: map[string]error{}, loading: map[string]bool{}, dry: settingValue("start") != "live", showKeys: settingValue("keys") == "shown", calDay: midnight(time.Now()),
 		imgs: imageMode(), thumbs: map[string]*thumb{}}
 	m.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(m.st.accent))
 	m.logView = viewport.New()
@@ -523,7 +524,7 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch s := k.String(); s {
-	case "1", "2", "3", "4", "5", "6":
+	case "1", "2", "3", "4", "5", "6", "7":
 		return m, m.setTab(int(s[0] - '1'))
 	case "tab":
 		return m, m.setTab(m.tab + 1)
@@ -569,6 +570,8 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.keyQueue(k.String())
 	case tabAccounts:
 		return m, m.keyAccounts(k.String())
+	case tabSettings:
+		return m, m.keySettings(k.String())
 	}
 	return m, m.keyHome(k.String())
 }
@@ -731,6 +734,8 @@ func (m *app) body(mw, mh int) string {
 		return m.viewQueue(mw, mh)
 	case tabAccounts:
 		return m.viewAccounts(mw)
+	case tabSettings:
+		return m.viewSettings(mw, mh)
 	}
 	return m.viewHome(mw, mh)
 }

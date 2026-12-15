@@ -68,6 +68,7 @@ const usage = `postr - schedule posts to YouTube, Instagram and LinkedIn from th
   postr run [--once] [--every 30s]          the scheduler, in the foreground
   postr daemon install|uninstall|status     the scheduler at login (macOS); install waits for a post in progress
   postr update [--force]                    update to the latest release and restart the scheduler on it
+  postr config [get KEY | set KEY VALUE | reset KEY]   settings: theme, charts, images, notify, keys, start, every
   postr help [--json]                       this, or as JSON for the docs site
   postr post FILE [--now] [--dry-run]       publish a JSON post spec (several platforms at once)
 
@@ -129,6 +130,8 @@ func dispatch(ctx context.Context, args []string) error {
 		return cmdQueue(rest)
 	case "run":
 		return cmdRun(ctx, rest)
+	case "config":
+		return cmdConfig(rest)
 	case "update":
 		return cmdUpdate(ctx, rest)
 	case "daemon":
@@ -490,7 +493,11 @@ func detail(j *queue.Job) string {
 func cmdRun(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	once := fs.Bool("once", false, "publish due jobs and exit")
-	every := fs.Duration("every", 30*time.Second, "how often to check the queue")
+	def, err := time.ParseDuration(settingValue("every"))
+	if err != nil {
+		def = 30 * time.Second
+	}
+	every := fs.Duration("every", def, "how often to check the queue (default from the every setting)")
 	parse(fs, args)
 	log.SetFlags(log.LstdFlags)
 

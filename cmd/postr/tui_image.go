@@ -41,9 +41,10 @@ const (
 	imgKitty
 )
 
-// imageMode picks how to draw. POSTR_IMAGES=kitty|blocks|off overrides the guess.
+// imageMode picks how to draw. The images setting (or POSTR_IMAGES) set to
+// kitty, blocks or off overrides the guess.
 func imageMode() imgMode {
-	switch os.Getenv("POSTR_IMAGES") {
+	switch settingValue("images") {
 	case "off":
 		return imgOff
 	case "blocks":
