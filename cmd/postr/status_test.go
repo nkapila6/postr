@@ -311,3 +311,16 @@ func TestSpread(t *testing.T) {
 		}
 	}
 }
+
+// 2026-12-15: five tiles at 132 columns went 4 and 1, the last one stretched
+func TestTileRowsBalance(t *testing.T) {
+	tile := func(w int) string { return strings.Repeat("x", w) }
+	var five []func(int) string
+	for range 5 {
+		five = append(five, tile)
+	}
+	rows := strings.Split(tileRows(132, 30, five), "\n")
+	if len(rows) != 2 || strings.Count(rows[0], " ")+1 != 3 || strings.Count(rows[1], " ")+1 != 2 {
+		t.Fatalf("want rows of 3 and 2, got %q", rows)
+	}
+}

@@ -166,6 +166,11 @@ func spread(mw, n int) []int {
 // tileRows lays tiles out edge to edge, as many per row as fit at min wide.
 func tileRows(mw, minW int, render []func(w int) string) string {
 	per := max(1, mw/minW)
+	// balance the rows: five tiles that fit four across go 3 and 2, not 4 and 1
+	if n := len(render); n > per {
+		lines := (n + per - 1) / per
+		per = (n + lines - 1) / lines
+	}
 	var rows []string
 	for i := 0; i < len(render); i += per {
 		chunk := render[i:min(i+per, len(render))]
