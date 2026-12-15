@@ -267,6 +267,7 @@ func newEngine(notify bool) *engine.Engine {
 			}
 			return nil, fmt.Errorf("no publisher for %q", target)
 		},
+		Guard: dupeGuard,
 	}
 	if notify {
 		e.Notify = desktopNotify
@@ -457,7 +458,7 @@ func cmdQueue(args []string) error {
 		return store.Remove(args[0])
 	case "retry":
 		return store.Edit(args[0], func(j *queue.Job) error {
-			j.Status, j.Attempts, j.NextTry = queue.Pending, 0, time.Time{}
+			j.Retry()
 			return nil
 		})
 	}

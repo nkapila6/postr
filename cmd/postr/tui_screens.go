@@ -616,7 +616,7 @@ func (m *app) retryJob(j *queue.Job) tea.Cmd {
 	}
 	return m.queueEdit("will retry "+jobLabel(j), func(s *queue.Store) error {
 		return s.Edit(j.ID, func(j *queue.Job) error {
-			j.Status, j.Attempts, j.NextTry = queue.Pending, 0, time.Time{}
+			j.Retry()
 			return nil
 		})
 	})

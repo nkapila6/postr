@@ -28,6 +28,9 @@ type Engine struct {
 	// Open is lazy so commands like "queue ls" never need a login.
 	Open   func(target string) (Publisher, error)
 	Notify func(title, msg string)
+	// Guard runs right before a job goes out, against a fresh read of the
+	// queue. A non-empty answer holds the job instead of posting it.
+	Guard func(ctx context.Context, j *queue.Job, jobs []*queue.Job) string
 
 	pubs map[string]Publisher
 }
@@ -203,6 +206,12 @@ func (e *Engine) Tick(ctx context.Context, store *queue.Store) error {
 		if !j.Due(now) || ctx.Err() != nil || j.Held(paused) {
 			continue
 		}
+		if why := e.guard(ctx, store, j); why != "" {
+			if err := store.Put(j); err != nil {
+				return err
+			}
+			continue
+		}
 		log.Printf("job %s: publishing %v", j.ID, j.Remaining())
 		perr := e.publishSafe(ctx, j)
 		// shutting down mid-publish leaves the job pending without using an attempt
@@ -218,6 +227,34 @@ func (e *Engine) Tick(ctx context.Context, store *queue.Store) error {
 		}
 	}
 	return nil
+}
+
+// guard holds j as a duplicate when Guard objects. The queue is read again
+// here, not taken from the start of the tick: a copy queued a moment ago, or
+// a job this tick just posted, has to count.
+func (e *Engine) guard(ctx context.Context, store *queue.Store, j *queue.Job) string {
+	if e.Guard == nil || j.ForceDupe {
+		return ""
+	}
+	jobs, err := store.List()
+	if err != nil {
+		log.Printf("job %s: duplicate check skipped, can't read the queue: %v", j.ID, err)
+		return ""
+	}
+	why := e.Guard(ctx, j, jobs)
+	if why == "" {
+		return ""
+	}
+	if j.Errors == nil {
+		j.Errors = map[string]string{}
+	}
+	for _, t := range j.Remaining() {
+		j.Errors[t] = "held as a duplicate: " + why
+	}
+	j.Status, j.Duplicate = queue.Failed, true
+	log.Printf("job %s: held as a duplicate: %s", j.ID, why)
+	e.notify("Held a duplicate", fmt.Sprintf("job %s: %s. To post it anyway: postr queue retry %s", j.ID, why, j.ID))
+	return why
 }
 
 // publishSafe turns a panic into a failed job. Crashing the scheduler instead

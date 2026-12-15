@@ -126,6 +126,13 @@ func textKey(s string) string {
 	return s
 }
 
+// SameText compares post text the way the duplicate checks do: case and
+// spacing don't count, and only the first 120 characters.
+func SameText(a, b string) bool {
+	ka := textKey(a)
+	return ka != "" && ka == textKey(b)
+}
+
 func specTexts(s *post.Spec) map[string]string {
 	out := map[string]string{}
 	if s.Instagram != nil {
@@ -144,6 +151,7 @@ func specTexts(s *post.Spec) map[string]string {
 // points at, when there is one, so callers can check it's still up.
 type Hit struct {
 	Text, Platform, Account, PostID string
+	Posted                          bool // already went out, not just queued
 }
 
 // Dupes looks for the same file or text already queued, or already posted,
@@ -182,7 +190,7 @@ func Hits(jobs []*Job, s *post.Spec, skip string) []Hit {
 			state := "already queued for " + j.At.Local().Format("Mon Jan 02 15:04")
 			if j.Status == Done {
 				state = "already posted " + j.At.Local().Format("Mon Jan 02")
-				h.PostID = j.Results[platform].ID
+				h.PostID, h.Posted = j.Results[platform].ID, true
 			}
 			flagged[acct] = true
 			h.Text = fmt.Sprintf("%s: %s %s (job %s)", acct, hit, state, j.ID)
@@ -197,7 +205,7 @@ func Hits(jobs []*Job, s *post.Spec, skip string) []Hit {
 			}
 			acct := e.Platform + ":" + e.Account
 			if t := texts[acct]; t != "" && !flagged[acct] && textKey(e.Text) == t {
-				out = append(out, Hit{Platform: e.Platform, Account: e.Account, PostID: e.ID,
+				out = append(out, Hit{Platform: e.Platform, Account: e.Account, PostID: e.ID, Posted: true,
 					Text: fmt.Sprintf("%s: the same text was already posted %s", acct, e.At.Local().Format("Mon Jan 02"))})
 			}
 		}

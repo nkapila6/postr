@@ -55,6 +55,7 @@ type review struct {
 
 	checked  bool
 	checking bool
+	sent     bool
 	results  []check
 }
 
@@ -103,9 +104,12 @@ func (m *app) updateReview(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.dry && !m.rv.local {
 				return m, m.dryRun()
 			}
-			if m.rv.checking {
+			if m.rv.checking || m.rv.sent {
 				return m, nil
 			}
+			// leave before sending: a send that only edits the queue doesn't
+			// change screens, and every extra enter here queued another copy
+			m.rv.sent, m.scr = true, m.rv.back
 			return m, m.rv.send()
 		}
 	}

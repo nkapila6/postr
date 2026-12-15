@@ -32,8 +32,12 @@ type Job struct {
 	Attempts int                    `json:"attempts"`
 	Results  map[string]post.Result `json:"results,omitempty"`
 	Errors   map[string]string      `json:"errors,omitempty"`
-	Created  time.Time              `json:"created"`
-	Updated  time.Time              `json:"updated"`
+	// Duplicate: the scheduler held it because the same post is already up.
+	// ForceDupe: someone retried it anyway, so post it regardless.
+	Duplicate bool      `json:"duplicate,omitempty"`
+	ForceDupe bool      `json:"force_dupe,omitempty"`
+	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated"`
 }
 
 func NewJob(s *post.Spec) *Job {
@@ -58,6 +62,15 @@ func NewJob(s *post.Spec) *Job {
 
 // Due reports whether the runner should pick this job up. Overdue jobs count,
 // which is how posts missed while the laptop slept go out on wake.
+// Retry puts a failed job back in line. Retrying one held as a duplicate
+// means you want it posted anyway.
+func (j *Job) Retry() {
+	j.Status, j.Attempts, j.NextTry = Pending, 0, time.Time{}
+	if j.Duplicate {
+		j.Duplicate, j.ForceDupe = false, true
+	}
+}
+
 func (j *Job) Due(now time.Time) bool {
 	return j.Status == Pending && !j.At.After(now) && !j.NextTry.After(now)
 }

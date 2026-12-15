@@ -42,13 +42,8 @@ func cmdDaemon(args []string) error {
 		if err != nil {
 			return err
 		}
-		// Homebrew's Cellar path changes with every upgrade and the old one is
-		// cleaned up, so keep the stable bin/ link for a brew install
-		if real, err := filepath.EvalSymlinks(exe); err == nil && !strings.Contains(real, "/Cellar/") {
-			exe = real
-		}
-		if strings.Contains(exe, "go-build") {
-			return errors.New("this is a temporary `go run` binary; build one first: go build -o ~/.local/bin/postr ./cmd/postr")
+		if exe, err = agentExe(exe); err != nil {
+			return err
 		}
 		logPath := filepath.Join(home, "Library", "Logs", "postr.log")
 		if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
@@ -60,11 +55,9 @@ func cmdDaemon(args []string) error {
 		// bootout first so reinstalling picks up a new binary path; it's fine if it wasn't loaded
 		exec.Command("launchctl", "bootout", domain+"/"+agentLabel).Run()
 		// bootout returns before the job is gone, and bootstrapping over it fails with error 5
-		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-			if exec.Command("launchctl", "print", domain+"/"+agentLabel).Run() != nil {
-				break
-			}
-		}
+		waitUnloaded(func() bool {
+			return exec.Command("launchctl", "print", domain+"/"+agentLabel).Run() == nil
+		}, 10*time.Second, 200*time.Millisecond)
 		if out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
 			return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
 		}
@@ -95,6 +88,32 @@ func cmdDaemon(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown daemon command %q", args[0])
+}
+
+// agentExe is the binary path the LaunchAgent should run.
+func agentExe(exe string) (string, error) {
+	// Homebrew's Cellar path changes with every upgrade and the old one is
+	// cleaned up, so keep the stable bin/ link for a brew install
+	if real, err := filepath.EvalSymlinks(exe); err == nil && !strings.Contains(real, "/Cellar/") {
+		exe = real
+	}
+	if strings.Contains(exe, "go-build") {
+		return "", errors.New("this is a temporary `go run` binary; build one first: go build -o ~/.local/bin/postr ./cmd/postr")
+	}
+	return exe, nil
+}
+
+// waitUnloaded polls until loaded says no or timeout passes. False means it
+// was still loaded at the end.
+func waitUnloaded(loaded func() bool, timeout, every time.Duration) bool {
+	for deadline := time.Now().Add(timeout); ; time.Sleep(every) {
+		if !loaded() {
+			return true
+		}
+		if !time.Now().Before(deadline) {
+			return false
+		}
+	}
 }
 
 func agentPlist(exe, logPath string) []byte {
