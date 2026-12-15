@@ -2,7 +2,7 @@
 
 # postr
 
-![Home: account stats, charts, where views come from, and what goes out next](assets/home-v2.png)
+![Home: account stats, charts, where views come from, and what goes out next](assets/home-v3.png)
 ![The month calendar](assets/calendar.png)
 
 Docs: https://nkapila6.github.io/postr-docs/
@@ -47,7 +47,7 @@ Nothing posts without a review screen first. postr starts in **DRY RUN** (enter 
 
 ## The app
 
-Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The keys for each sit at the bottom.
+Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The bottom line shows a few keys, `?` opens all of them.
 
 **Home views**
 
@@ -63,8 +63,11 @@ Six tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts. The keys for each
 
 **The stats on Home**
 
-- a tile per account: subscribers or followers, the change over the last week, posts and likes in the last 30 days
-- views over the last 30 days, posts by account (donut), your top YouTube posts
+Each account keeps one colour everywhere: its tile, the charts, the lanes, what's next.
+
+- a line on top: what's posting right now, the next three posts, and anything failed or held
+- a tile per account: subscribers or followers with the week's change (green up, red down), posts and likes in the last 30 days
+- views over the last 30 days stacked by channel, posts by account (donut), your top YouTube posts
 - where YouTube views come from (Shorts feed, search, other sites...) and a world map of views by country, with the top countries named
 - the videos that brought in subscribers, all time (also shown as +N next to each video in the YouTube tab)
 - posts per day for 26 weeks, what's going out next, and each account's best hour to post
@@ -197,7 +200,7 @@ postr update                            # --force for a release rebuilt under th
 
 | Variable | Does |
 |---|---|
-| `POSTR_THEME` | `default`, `catppuccin`, `gruvbox`, `nord`, `mono` |
+| `POSTR_THEME` | `default`, `catppuccin`, `gruvbox`, `nord`, `mono`, `nkapila` (the docs site's colours) |
 | `POSTR_CHARTS` | `braille` (default), `blocks` or `ascii`, for fonts that draw braille badly |
 | `POSTR_IMAGES` | `kitty`, `blocks` or `off` (kitty and Ghostty get real images) |
 | `POSTR_NOTIFY` | `off` mutes desktop notifications |
