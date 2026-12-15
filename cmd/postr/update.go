@@ -78,8 +78,10 @@ func brewUpdate(ctx context.Context, force bool) error {
 	if _, err := exec.LookPath("brew"); err != nil {
 		return errors.New("postr came from Homebrew but brew isn't on PATH")
 	}
+	// one broken tap anywhere makes brew update fail, and the upgrade below
+	// still works from what's already fetched, so this only warns
 	if err := run(ctx, "brew", "update", "--quiet"); err != nil {
-		return err
+		fmt.Fprintf(os.Stderr, "warning: %v, carrying on with what brew already has\n", err)
 	}
 	if !force {
 		latest, err := latestRelease(ctx)
