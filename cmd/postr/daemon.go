@@ -59,6 +59,12 @@ func cmdDaemon(args []string) error {
 		}
 		// bootout first so reinstalling picks up a new binary path; it's fine if it wasn't loaded
 		exec.Command("launchctl", "bootout", domain+"/"+agentLabel).Run()
+		// bootout returns before the job is gone, and bootstrapping over it fails with error 5
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+			if exec.Command("launchctl", "print", domain+"/"+agentLabel).Run() != nil {
+				break
+			}
+		}
 		if out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
 			return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
 		}
