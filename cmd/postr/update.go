@@ -58,6 +58,12 @@ func cmdUpdate(ctx context.Context, args []string) error {
 		return err
 	}
 	after := binVersion(ctx, stable)
+	// a failed lookup above lands here too, so trust the binary: no new
+	// version means nothing to restart
+	if after == before && !*force {
+		fmt.Printf("postr %s is the latest\n", before)
+		return nil
+	}
 	fmt.Printf("postr %s -> %s\n", before, after)
 	if runtime.GOOS != "darwin" {
 		return nil
@@ -136,7 +142,23 @@ func releaseUpdate(ctx context.Context, dest string, force bool) error {
 	return os.Rename(tmp, dest)
 }
 
+// latestRelease reads the tag github.com's /releases/latest redirects to,
+// which isn't rate limited like the API (60 an hour per IP without a token).
+// The API is the fallback.
 func latestRelease(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://github.com/"+repo+"/releases/latest", nil)
+	if err != nil {
+		return "", err
+	}
+	noFollow := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	if resp, err := noFollow.Do(req); err == nil {
+		resp.Body.Close()
+		if tag := tagFromURL(resp.Header.Get("Location")); tag != "" {
+			return tag, nil
+		}
+	}
 	data, err := fetch(ctx, "https://api.github.com/repos/"+repo+"/releases/latest")
 	if err != nil {
 		return "", err
@@ -148,6 +170,18 @@ func latestRelease(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("unexpected release info: %v", err)
 	}
 	return r.Tag, nil
+}
+
+// tagFromURL pulls v1.2.3 out of .../releases/tag/v1.2.3.
+func tagFromURL(u string) string {
+	_, tag, ok := strings.Cut(u, "/releases/tag/")
+	if !ok || strings.ContainsAny(tag, "/?#") {
+		return ""
+	}
+	if _, ok := parseVersion(tag); !ok {
+		return ""
+	}
+	return tag
 }
 
 func checksumFor(sums, file string) string {

@@ -229,3 +229,19 @@ func TestParseUsage(t *testing.T) {
 		t.Errorf("parsed %d commands, usage has %d", len(doc.Commands), strings.Count(usage, "\n  postr "))
 	}
 }
+
+// 2026-12-15: the API was rate limited, so update used the redirect instead.
+func TestTagFromURL(t *testing.T) {
+	cases := map[string]string{
+		"https://github.com/nkapila6/postr/releases/tag/v0.0.4":     "v0.0.4",
+		"https://github.com/nkapila6/postr/releases/tag/v0.0.4?x=1": "",
+		"https://github.com/nkapila6/postr/releases":                "",
+		"https://github.com/nkapila6/postr/releases/tag/latest":     "",
+		"": "",
+	}
+	for in, want := range cases {
+		if got := tagFromURL(in); got != want {
+			t.Errorf("tagFromURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
