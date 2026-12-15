@@ -64,3 +64,18 @@ func TestCycle(t *testing.T) {
 		t.Fatal("cycle wraps and restarts from the default")
 	}
 }
+
+// every's choices go up to an hour; past that a post could be very late
+func TestEveryChoices(t *testing.T) {
+	d, _ := settingFor("every")
+	for _, c := range d.choices {
+		if err := d.check(c); err != nil {
+			t.Errorf("choice %s refused: %v", c, err)
+		}
+	}
+	for _, bad := range []string{"2h", "1d", "5s"} {
+		if d.check(bad) == nil {
+			t.Errorf("%s should be refused", bad)
+		}
+	}
+}

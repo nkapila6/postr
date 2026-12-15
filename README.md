@@ -216,7 +216,7 @@ They're saved in `~/.config/postr/settings.json`. Where a setting has an environ
 | `notify` | `POSTR_NOTIFY` | `off` mutes desktop notifications |
 | `keys` | | `shown` opens postr with the keys panel up; `?` toggles it either way |
 | `start` | | `live` opens postr out of dry run; `D` switches either way |
-| `every` | | how often the scheduler checks the queue, `30s` by default; changing it in the app restarts the scheduler |
+| `every` | | how often the scheduler checks the queue: `15s` up to `1h`, `30s` by default. A post can go out up to this late. In the app the scheduler restarts once, when you leave Settings |
 
 `POSTR_HOME` moves postr's files, default `~/.config/postr`.
 

@@ -158,15 +158,18 @@ type app struct {
 	posting    string               // what the scheduler is posting right now, or ""
 	schedOK    bool
 	schedLabel string // the running scheduler's version and commit, from daemon.json
-	schedKnown bool
-	hit        bool           // the last click landed on something
-	selectOnly bool           // a click selects but doesn't open (right click)
-	pending    func() tea.Cmd // what a click opens, run on release unless it became a drag
-	pressX     int
-	pressY     int
-	drag       *dragState
-	weekPer    int
-	rv         review
+	// restartEvery is a changed every waiting to restart the scheduler, which
+	// happens on leaving Settings or quitting
+	restartEvery string
+	schedKnown   bool
+	hit          bool           // the last click landed on something
+	selectOnly   bool           // a click selects but doesn't open (right click)
+	pending      func() tea.Cmd // what a click opens, run on release unless it became a drag
+	pressX       int
+	pressY       int
+	drag         *dragState
+	weekPer      int
+	rv           review
 
 	imgs    imgMode
 	thumbs  map[string]*thumb
@@ -488,7 +491,11 @@ func (m *app) curAcct(p string) (acct, bool) {
 }
 
 func (m *app) setTab(t int) tea.Cmd {
+	from := m.tab
 	m.tab, m.flash = (t+nTabs)%nTabs, ""
+	if from == tabSettings && m.tab != tabSettings && m.restartEvery != "" {
+		return tea.Batch(m.restartForEvery(nil), m.loadTab(false))
+	}
 	m.resize() // the key panel height depends on the tab
 	switch m.tab {
 	case tabYT:
@@ -554,6 +561,9 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize()
 		return m, nil
 	case "q":
+		if m.restartEvery != "" {
+			return m, m.restartForEvery(func() tea.Cmd { return tea.Quit })
+		}
 		return m, tea.Quit
 	case "r":
 		m.flash = "refreshing"

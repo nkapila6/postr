@@ -90,12 +90,23 @@ func (m *app) applySetting(key, v string) tea.Cmd {
 	case "start":
 		m.flash += ", from the next time postr opens. D switches now"
 	case "every":
+		// one restart when you're done picking, not one per step
 		if ok, known := m.scheduler(); known && ok {
-			m.schedAt = m.schedAt.AddDate(-1, 0, 0) // check again after the restart
-			return m.run("Restarting the scheduler to check every "+v, scrMain,
-				func() error { return cmdDaemon([]string{"install"}) }, nil)
+			m.restartEvery = v
+			m.flash += ", the scheduler restarts on it when you leave Settings"
+			return nil
 		}
 		m.flash += ", used when the scheduler starts"
 	}
 	return nil
+}
+
+// restartForEvery restarts the scheduler once for a changed every, then
+// runs then (nil, or tea.Quit when quitting).
+func (m *app) restartForEvery(then func() tea.Cmd) tea.Cmd {
+	v := m.restartEvery
+	m.restartEvery = ""
+	m.schedAt = m.schedAt.AddDate(-1, 0, 0) // check again after the restart
+	return m.run("Restarting the scheduler to check every "+v, scrMain,
+		func() error { return cmdDaemon([]string{"install"}) }, then)
 }
