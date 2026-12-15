@@ -100,6 +100,7 @@ func agentPlist(exe, logPath string) []byte {
 	// launchd starts with a bare environment, so pass through the few vars postr reads at runtime.
 	// Client secrets aren't needed here: they're saved with the token at auth time.
 	var env strings.Builder
+	fmt.Fprintf(&env, "\t\t<key>PATH</key><string>%s</string>\n", esc(agentPath()))
 	for _, k := range []string{"POSTR_HOME", "POSTR_LINKEDIN_VERSION", "POSTR_NOTIFY"} {
 		if v := os.Getenv(k); v != "" {
 			fmt.Fprintf(&env, "\t\t<key>%s</key><string>%s</string>\n", k, esc(v))
@@ -123,6 +124,31 @@ func agentPlist(exe, logPath string) []byte {
 </dict>
 </plist>
 `, agentLabel, esc(exe), esc(logPath), esc(logPath), env.String())
+}
+
+// agentPath builds the daemon's PATH. launchd's default has no Homebrew dirs, so
+// cloudflared isn't found. Copying the shell's whole PATH would freeze whatever
+// junk is in it, so take the dirs the tools live in now plus the usual prefixes.
+func agentPath() string {
+	var dirs []string
+	seen := map[string]bool{}
+	add := func(d string) {
+		if d != "" && !seen[d] {
+			seen[d] = true
+			dirs = append(dirs, d)
+		}
+	}
+	for _, tool := range []string{"cloudflared", "ffmpeg"} {
+		if p, err := exec.LookPath(tool); err == nil {
+			if abs, err := filepath.Abs(p); err == nil {
+				add(filepath.Dir(abs))
+			}
+		}
+	}
+	for _, d := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"} {
+		add(d)
+	}
+	return strings.Join(dirs, ":")
 }
 
 // desktopNotify shows a macOS notification. Title and message go in as argv,
