@@ -1,0 +1,30 @@
+name: docs-dispatch
+
+# Tells nkapila6/postr-docs to rebuild when a release is published, so the
+# docs site's CLI page matches the new binary. Needs DOCS_DISPATCH_TOKEN: a
+# fine-grained token with Contents read and write on postr-docs only.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the docs deploy
+        env:
+          TOKEN: ${{ secrets.DOCS_DISPATCH_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::DOCS_DISPATCH_TOKEN isn't set, the docs site won't rebuild"
+            exit 0
+          fi
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/nkapila6/postr-docs/dispatches \
+            -d "{\"event_type\":\"postr-release\",\"client_payload\":{\"tag\":\"$TAG\"}}"
