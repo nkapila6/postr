@@ -320,9 +320,11 @@ func (m *app) viewHome(mw, mh int) string {
 		}
 		clips, src = fmt.Sprintf("%d clips", h.clips), fmt.Sprintf("%d still to post, s to schedule", left)
 	}
-	up, failed := 0, 0
+	up, failed, held := 0, 0, 0
 	for _, j := range m.jobs {
 		switch {
+		case j.Status == queue.Failed && j.Duplicate:
+			held++
 		case j.Status == queue.Failed:
 			failed++
 		case j.Status == queue.Pending:
@@ -331,8 +333,11 @@ func (m *app) viewHome(mw, mh int) string {
 	}
 	qsmall := "Instagram + LinkedIn"
 	qc := m.st.accentC
-	if failed > 0 {
+	switch {
+	case failed > 0:
 		qsmall, qc = fmt.Sprintf("%d failed, see Queue (5)", failed), m.st.badC
+	case held > 0:
+		qsmall, qc = fmt.Sprintf("%d held, see Queue (5)", held), m.st.warnC
 	}
 	n := map[string]int{}
 	for _, a := range h.accounts {
