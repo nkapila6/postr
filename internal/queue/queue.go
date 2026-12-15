@@ -185,6 +185,15 @@ func (s *Store) read() ([]*Job, error) {
 	if err := json.Unmarshal(data, &jobs); err != nil {
 		return nil, fmt.Errorf("%s is corrupt: %w", s.path, err)
 	}
+	// omitempty drops empty maps on write, so they come back nil
+	for _, j := range jobs {
+		if j.Results == nil {
+			j.Results = map[string]post.Result{}
+		}
+		if j.Errors == nil {
+			j.Errors = map[string]string{}
+		}
+	}
 	return jobs, nil
 }
 

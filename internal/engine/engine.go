@@ -49,6 +49,13 @@ func (e *Engine) publisher(t string) (Publisher, error) {
 // Publish sends the job's remaining targets, in order, recording results on the job.
 // only, if non-nil, limits which targets are attempted this round.
 func (e *Engine) Publish(ctx context.Context, j *queue.Job, only []string) error {
+	// a nil map here panics after the post is live, and the restart posts it again
+	if j.Results == nil {
+		j.Results = map[string]post.Result{}
+	}
+	if j.Errors == nil {
+		j.Errors = map[string]string{}
+	}
 	var errs []error
 	for _, t := range j.Remaining() {
 		if only != nil && !slices.Contains(only, t) {
