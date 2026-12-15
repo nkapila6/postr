@@ -22,7 +22,7 @@ go install github.com/nkapila6/postr/cmd/postr@latest
 Then:
 
 ```sh
-postr daemon install   # once, so queued posts go out on time
+postr daemon install   # once, so queued posts go out on time (macOS and Linux)
 postr                  # the app
 postr update           # later: latest release, scheduler restarted on it if anything changed
 ```
@@ -157,6 +157,7 @@ A longer post for LinkedIn.
 - missing Instagram text falls back to the YouTube description, LinkedIn falls back to Instagram
 - what went where is logged in `postr-*.json` next to the clips, so a rerun only picks up what's left
 - times: `now`, `18:00`, `tomorrow 9am`, `2026-12-20 18:00`. Gaps: `90m`, `12h`, `2d`
+- `--start best` keeps the gap's days but posts at the hours the account's past posts did best (the `B` view in the app), from tomorrow. Twice a day takes the top two hours. With several accounts it follows YouTube's history first, and with too few posts to tell it uses 18:00. The schedule form takes `best` too
 
 ## Logging in
 
@@ -192,6 +193,8 @@ postr update                            # --force for a release rebuilt under th
 
 `postr update` updates the way you installed: through Homebrew, or for the curl script by downloading the release and checking its checksum. Then it runs `postr daemon install` with the new build. Already on the latest, it says so and restarts nothing. A broken Homebrew tap elsewhere doesn't stop it, it warns and upgrades with what brew already has. A reinstall holds new posts, waits for one that's going out to finish, refuses to swap in an older build (`--force` to do it anyway), and checks the new scheduler came up. Its restart doesn't count toward the crash guard, which pauses accounts when the scheduler restarts 3 times in 5 minutes.
 
+**The scheduler** is a launchd agent on macOS and a systemd user service on Linux (`~/.config/systemd/user/postr.service`). Both restart it if it dies and start it at login. Logs go to `~/Library/Logs/postr.log` or `~/.local/state/postr/postr.log`. On Linux a user service stops when you log out, unless you run `loginctl enable-linger $USER` once; on a server that's what you want.
+
 `postr help` has the rest. Add `-a NAME` when a platform has more than one account.
 
 **Backups** hold your logins, the queue and history, encrypted with a passphrase (AES-256-GCM). `import` leaves the queue out unless you pass `--with-queue`, since two machines running the scheduler would post everything twice.
@@ -214,9 +217,19 @@ They're saved in `~/.config/postr/settings.json`. Where a setting has an environ
 | `charts` | `POSTR_CHARTS` | `braille` (default), `blocks` or `ascii`, for fonts that draw braille badly |
 | `images` | `POSTR_IMAGES` | `auto`, `kitty`, `blocks` or `off` (auto gives kitty and Ghostty real images) |
 | `notify` | `POSTR_NOTIFY` | `off` mutes desktop notifications |
+| `webhook` | `POSTR_WEBHOOK` | a URL that also gets the scheduler's notices: posted, failed, held, logins that need you |
 | `keys` | | `shown` opens postr with the keys panel up; `?` toggles it either way |
 | `start` | | `live` opens postr out of dry run; `D` switches either way |
 | `every` | | how often the scheduler checks the queue: `15s` up to `1h`, `30s` by default. A post can go out up to this late. In the app the scheduler restarts once, when you leave Settings |
+
+**Webhook.** Set it and you hear about a failed or held post away from your desk. Setting it sends a test message.
+
+```sh
+postr config set webhook https://ntfy.sh/some-long-random-topic   # then subscribe in the ntfy app
+postr config set webhook off
+```
+
+An ntfy URL gets plain text with a title, which reads well as a phone notification. Anything else gets JSON: `title`, `message`, `host`, `time`, plus the whole text under `text` and `content`, which is what Slack and Discord webhooks read, so those work as they are. Your own endpoint can use whichever fields it likes. "Posting" and "scheduler started" aren't sent; they'd fire on every post and restart. A webhook URL is effectively a password (anyone with it can post to your channel or topic), so `postr config` shows it masked; `POSTR_WEBHOOK` keeps it out of the file.
 
 `POSTR_HOME` moves postr's files, default `~/.config/postr`.
 
