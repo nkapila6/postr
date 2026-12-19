@@ -98,9 +98,19 @@ func Load(path string) (*Spec, error) {
 	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	base, err := filepath.Abs(filepath.Dir(path))
-	if err != nil {
+	if err := s.Resolve(filepath.Dir(path)); err != nil {
 		return nil, err
+	}
+	s.defaults()
+	return &s, s.Validate()
+}
+
+// Resolve makes media paths absolute against base. The daemon publishes from a
+// different working directory, so a relative path would point at nothing by then.
+func (s *Spec) Resolve(base string) error {
+	base, err := filepath.Abs(base)
+	if err != nil {
+		return err
 	}
 	abs := func(p *string) {
 		if *p != "" && *p != NoMedia && !filepath.IsAbs(*p) {
@@ -123,8 +133,7 @@ func Load(path string) (*Spec, error) {
 			abs(&s.Instagram.Carousel[i])
 		}
 	}
-	s.defaults()
-	return &s, s.Validate()
+	return nil
 }
 
 func (s *Spec) defaults() {

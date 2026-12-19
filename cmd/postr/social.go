@@ -118,6 +118,9 @@ func soon(t time.Time) string {
 
 // submit publishes a spec now, or queues it for the scheduler if it's in the future.
 func submit(ctx context.Context, s *post.Spec) error {
+	if err := s.Resolve("."); err != nil {
+		return err
+	}
 	if err := s.Validate(); err != nil {
 		return err
 	}
