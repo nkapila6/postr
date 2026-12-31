@@ -43,7 +43,7 @@ The scheduler starts at login, catches up after sleep, and notifies you when it 
 
 Right before anything goes out, the scheduler looks for the same media or caption already posted to that account, in postr's records and on the account itself (Instagram, last 25 posts). A match is held instead of posted. Retry it from the Queue tab, or `postr queue retry ID`, if you really want it twice.
 
-Nothing posts without a review screen first. postr starts in **DRY RUN** (enter only runs checks), `D` switches to **LIVE**.
+Posting from the app goes through a review screen first. The app starts in preview (`app sends: preview` in the header, enter only runs checks); `D` switches to live, where enter posts. That only covers posting from the app: the scheduler posts queued items at their time either way, and the header shows what it's doing (`scheduler running`, what's posting now, what's next). The app picks up new posts, failures and queue changes on its own every couple of seconds.
 
 ## The app
 
@@ -219,7 +219,7 @@ They're saved in `~/.config/postr/settings.json`. Where a setting has an environ
 | `notify` | `POSTR_NOTIFY` | `off` mutes desktop notifications |
 | `webhook` | `POSTR_WEBHOOK` | a URL that also gets the scheduler's notices: posted, failed, held, logins that need you |
 | `keys` | | `shown` opens postr with the keys panel up; `?` toggles it either way |
-| `start` | | `live` opens postr out of dry run; `D` switches either way |
+| `start` | | `live` opens the app with sending live instead of preview; `D` switches either way |
 | `every` | | how often the scheduler checks the queue: `15s` up to `1h`, `30s` by default. A post can go out up to this late. In the app the scheduler restarts once, when you leave Settings |
 | `tunnels` | `POSTR_TUNNELS` | which tunnels Instagram media goes through, tried left to right until one works: `devtunnel,cloudflared` (default), `cloudflared,devtunnel`, `devtunnel` or `cloudflared` |
 

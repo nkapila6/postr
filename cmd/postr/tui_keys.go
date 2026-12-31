@@ -47,9 +47,9 @@ func (m *app) navKeys() []kb {
 	if p := tabPlatform(m.tab); p != "" && len(m.platformAccounts(p)) > 1 {
 		k = append(k, kb{"[ ]", "switch account"})
 	}
-	mode := kb{"D", "go live (DRY RUN is on)"}
+	mode := kb{"D", "app sends live (preview now)"}
 	if !m.dry {
-		mode = kb{"D", "back to dry run"}
+		mode = kb{"D", "app back to preview"}
 	}
 	return append(k, kb{":", "search everything"}, kb{"w", "open the post in the browser"}, kb{"S", "schedule this folder"}, mode, kb{"j/k", "down / up"}, kb{"r", "refresh"}, kb{"?", "hide keys"}, kb{"q", "quit"})
 }

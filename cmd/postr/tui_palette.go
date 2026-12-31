@@ -66,7 +66,7 @@ func (m *app) palEntries() []palEntry {
 	act("Scheduler log", tabAccounts, "l")
 	e = append(e,
 		palEntry{"action", "Refresh everything", func() tea.Cmd { return m.press("r") }},
-		palEntry{"action", "Switch DRY RUN / LIVE", func() tea.Cmd { return m.press("D") }},
+		palEntry{"action", "Switch app sends: preview / live", func() tea.Cmd { return m.press("D") }},
 		palEntry{"action", "Show or hide the key panel", func() tea.Cmd { return m.press("?") }},
 		palEntry{"action", "Best times to post", func() tea.Cmd { m.bestTimesView(); return nil }},
 		palEntry{"action", "Activity heatmap", func() tea.Cmd { m.heatView(); return nil }},

@@ -121,7 +121,8 @@ type app struct {
 	flash string
 	// showKeys is the which-key panel at the bottom; off by default, ? toggles it
 	showKeys bool
-	// dry is DRY RUN mode: on at start, D toggles; nothing is sent while it's on
+	// dry is the app's preview mode: on at start, D toggles. It only stops enter
+	// on a review from posting; the scheduler posts the queue either way
 	dry bool
 
 	// Home: c flips between the list (with the week strip) and the month
@@ -156,6 +157,7 @@ type app struct {
 	schedAt    time.Time            // when the scheduler state was last checked
 	postingAt  time.Time            // when publishing.json was last read
 	posting    string               // what the scheduler is posting right now, or ""
+	live       liveState            // state files last seen, for reloading (tui_live.go)
 	schedOK    bool
 	schedLabel string // the running scheduler's version and commit, from daemon.json
 	// restartEvery is a changed every waiting to restart the scheduler, which
@@ -289,7 +291,7 @@ func cmdTUI(ctx context.Context) error {
 }
 
 func (m *app) Init() tea.Cmd {
-	return tea.Batch(loadHome(m.dir), loadJobs, m.spin.Tick)
+	return tea.Batch(loadHome(m.dir), loadJobs, m.spin.Tick, liveTick())
 }
 
 // Update runs the real update, then fetches any pictures the new screen needs.
@@ -344,11 +346,18 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.loadAll(false)
 
 	case jobsMsg:
+		var cmd tea.Cmd
 		if msg.err == nil {
+			if m.jobs != nil {
+				cmd = m.settled(m.jobs, msg.jobs)
+			}
 			m.jobs = msg.jobs
 		}
 		m.paused, _ = queue.Paused()
-		return m, nil
+		return m, cmd
+
+	case liveMsg:
+		return m, m.onLive()
 
 	case retentionMsg:
 		m.gotRetention(msg)
@@ -552,9 +561,9 @@ func (m *app) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "D":
 		m.dry = !m.dry
 		if m.dry {
-			m.flash = "DRY RUN on: nothing will be sent"
+			m.flash = "app sends: preview. Enter on a review only checks; the scheduler still posts the queue"
 		} else {
-			m.flash = "LIVE: enter on a review sends for real"
+			m.flash = "app sends: live. Enter on a review posts for real"
 		}
 		return m, nil
 	case "?":
@@ -754,9 +763,9 @@ func (m *app) body(mw, mh int) string {
 // header: name and folder on the left, scheduler state on the right.
 func (m *app) header() string {
 	left := m.st.title.Render("postr") + m.st.muted.Render("  "+shortPath(m.dir))
-	mode := lipgloss.NewStyle().Background(m.st.warnC).Foreground(lipgloss.Color("#000000")).Bold(true).Render(" DRY RUN ")
+	mode := lipgloss.NewStyle().Background(m.st.warnC).Foreground(lipgloss.Color("#000000")).Bold(true).Render(" app sends: preview ")
 	if !m.dry {
-		mode = lipgloss.NewStyle().Background(m.st.badC).Foreground(m.st.onAccentC).Bold(true).Render(" LIVE ")
+		mode = lipgloss.NewStyle().Background(m.st.badC).Foreground(m.st.onAccentC).Bold(true).Render(" app sends: live ")
 	}
 	left += "  " + mode
 	next := m.nextPost()
@@ -768,7 +777,7 @@ func (m *app) header() string {
 		sched = lipgloss.NewStyle().Background(m.st.badC).Foreground(m.st.onAccentC).Bold(true).
 			Render(fmt.Sprintf(" scheduler off, %d waiting ", waiting))
 	case ok:
-		sched = m.st.muted.Render("scheduler ") + m.st.ok.Render("on")
+		sched = m.st.muted.Render("scheduler ") + m.st.ok.Render("running")
 	case known:
 		sched = m.st.muted.Render("scheduler ") + m.st.warn.Render("off")
 	default:

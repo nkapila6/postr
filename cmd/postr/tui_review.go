@@ -2,7 +2,7 @@ package main
 
 // Every action that changes something on YouTube, Instagram or LinkedIn goes
 // through a review screen first: what will be sent, then enter to send it,
-// d for a dry run (read-only checks), e to go back and edit. DRY RUN mode is on
+// d for a dry run (read-only checks), e to go back and edit. Preview mode is on
 // when postr starts; in it nothing is ever sent and enter only runs the checks.
 
 import (
@@ -50,7 +50,7 @@ type review struct {
 	dry   func(ctx context.Context) []check
 	edit  func() tea.Cmd
 	back  screen
-	// local changes only this machine, so DRY RUN doesn't hold it back
+	// local changes only this machine, so preview doesn't hold it back
 	local bool
 
 	checked  bool
@@ -61,7 +61,7 @@ type review struct {
 
 type dryMsg []check
 
-// review shows r. In DRY RUN mode the checks start straight away.
+// review shows r. In preview mode the checks start straight away.
 func (m *app) review(r review) tea.Cmd {
 	m.rv, m.scr = r, scrReview
 	if m.dry {
@@ -169,12 +169,12 @@ func (m *app) reviewText(r review, mw int) string {
 		case worst == lvBad:
 			b.WriteString(m.st.bad.Render(" This would fail. e to fix it, esc to drop it.") + "\n")
 		case m.dry:
-			b.WriteString(m.st.muted.Render(" Looks good. DRY RUN is on, so nothing was sent: D turns it off, then enter sends.") + "\n")
+			b.WriteString(m.st.muted.Render(" Looks good. Preview: nothing was sent from the app. D switches to live, then enter posts.") + "\n")
 		default:
 			b.WriteString(m.st.ok.Render(" Looks good. enter sends it.") + "\n")
 		}
 	case m.dry && !r.local:
-		b.WriteString(m.st.warn.Render(" DRY RUN is on: enter only checks. D turns it off to send for real.") + "\n")
+		b.WriteString(m.st.warn.Render(" Preview: enter only checks. D switches to live to post for real.") + "\n")
 	}
 	return b.String()
 }
@@ -184,9 +184,9 @@ func (m *app) reviewHelp() string {
 	if m.rv.local {
 		parts = append(parts, "enter go ahead")
 	} else if m.dry {
-		parts = append(parts, "enter/d dry run", "D go live")
+		parts = append(parts, "enter/d dry run", "D app sends live")
 	} else {
-		parts = append(parts, "enter send", "d dry run", "D dry-run mode")
+		parts = append(parts, "enter send", "d dry run", "D back to preview")
 	}
 	if m.rv.edit != nil {
 		parts = append(parts, "e edit")
