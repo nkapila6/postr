@@ -192,7 +192,29 @@ func saveSetting(key, v string) error {
 }
 
 // cmdConfig is `postr config`: list, get, set or reset settings.
+// configJSON is `postr config --json`, what the GUI's Settings page reads.
+type configJSON struct {
+	Key     string   `json:"key"`
+	Value   string   `json:"value"`
+	From    string   `json:"from"`
+	Env     string   `json:"env,omitempty"`
+	Help    string   `json:"help"`
+	Choices []string `json:"choices"`
+	Free    bool     `json:"free,omitempty"` // takes values outside choices
+}
+
 func cmdConfig(args []string) error {
+	if len(args) == 1 && args[0] == "--json" {
+		var out []configJSON
+		for _, d := range settingDefs {
+			v, from := setting(d.key)
+			if d.key == "webhook" {
+				v = maskURL(v)
+			}
+			out = append(out, configJSON{d.key, v, from, d.env, d.help, d.choices, d.valid != nil})
+		}
+		return json.NewEncoder(os.Stdout).Encode(out)
+	}
 	if len(args) == 0 {
 		for _, d := range settingDefs {
 			v, from := setting(d.key)
