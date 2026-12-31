@@ -9,7 +9,7 @@ Docs: https://nkapila6.github.io/postr-docs/
 
 I cut a podcast into a pile of short clips every week and got tired of uploading each one three times. postr takes a folder of clips and posts them to YouTube, Instagram and LinkedIn on a schedule, with the right text for each. Several accounts per platform are fine.
 
-One Go binary. API clients are plain standard library, the app is Bubble Tea, Lip Gloss and Huh.
+One Go binary for the CLI and the terminal app, plus an optional native window. API clients are plain standard library, the terminal app is Bubble Tea, Lip Gloss and Huh, the window is [MyGo](https://github.com/egoist/mygo).
 
 ```sh
 brew install nkapila6/tap/postr
@@ -45,13 +45,13 @@ Right before anything goes out, the scheduler looks for the same media or captio
 
 Posting from the app goes through a review screen first. The app starts in preview (`app sends: preview` in the header, enter only runs checks); `D` switches to live, where enter posts. That only covers posting from the app: the scheduler posts queued items at their time either way, and the header shows what it's doing (`scheduler running`, what's posting now, what's next). The app picks up new posts, failures and queue changes on its own every couple of seconds.
 
-How the pieces fit: every front end reads and writes the same state folder, and only the scheduler posts. So you can have the CLI, the app and (soon) the GUI open at once and they all show the same thing.
+How the pieces fit: every front end reads and writes the same state folder, and only the scheduler posts. So you can have the CLI, the app and the window open at once and they all show the same thing.
 
 ```mermaid
 flowchart TB
   cli["postr (CLI)<br/>scripts, queue add"]
   tui["postr (app)<br/>same binary"]
-  gui["postr-gui<br/>native, coming"]
+  gui["postr-gui<br/>native window"]
   state[("~/.config/postr<br/>queue.json, history.jsonl,<br/>publishing.json, settings")]
   sched["scheduler<br/>launchd / systemd, the only thing that posts"]
   yt["YouTube, LinkedIn"]
@@ -123,6 +123,27 @@ Charts are drawn with [tuios plot](https://tuios.dev/docs/libraries/plot) in you
 - `P` pauses an account, nothing of it goes out until you resume
 
 **Mouse:** click to select, click again to open, right-click for actions, drag a queued post to another day.
+
+## The window
+
+![The window: account numbers, charts, and what goes out next](assets/gui-home-dark.png)
+
+`postr gui` opens a native window (no browser, no web page) drawn with MyGo. It's a separate binary, `postr-gui`, so the CLI stays small; `postr gui` finds it next to `postr` or on your PATH.
+
+It shows the same things as the terminal app, from the same files and logins, so there's nothing to log in to again:
+
+- **Home**: queue, logins, posts this week, every account's numbers with a sparkline, YouTube views by day, posts by account, up next, top posts, posting days
+- **Queue**: what's waiting by day, what failed or got held (Retry, Post anyway), Cancel with a second click to confirm
+- **Calendar**: a month of posted and queued posts
+- **Accounts**: login state, queued count, last post, pause and resume an account
+- **Settings**: the same settings as `postr config`, written through it
+
+![Queue](assets/gui-queue.png)
+![Calendar](assets/gui-calendar.png)
+
+The window never posts. The scheduler does, as always; the window reads the state files every couple of seconds, so a post going out, failing or finishing shows up on its own. Its edits (retry, cancel, pause) go through the same locked queue file as the CLI. Numbers from the platforms load in the background, are cached like the terminal app's, and refresh every 15 minutes or when you hit Refresh.
+
+Until it's in a release: `go install github.com/nkapila6/postr/cmd/postr-gui@main`. `postr-gui -shot DIR` draws every page to PNGs without opening a window, which is how the screenshots here are made.
 
 ## What the review checks
 
