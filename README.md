@@ -45,6 +45,29 @@ Right before anything goes out, the scheduler looks for the same media or captio
 
 Posting from the app goes through a review screen first. The app starts in preview (`app sends: preview` in the header, enter only runs checks); `D` switches to live, where enter posts. That only covers posting from the app: the scheduler posts queued items at their time either way, and the header shows what it's doing (`scheduler running`, what's posting now, what's next). The app picks up new posts, failures and queue changes on its own every couple of seconds.
 
+How the pieces fit: every front end reads and writes the same state folder, and only the scheduler posts. So you can have the CLI, the app and (soon) the GUI open at once and they all show the same thing.
+
+```mermaid
+flowchart TB
+  cli["postr (CLI)<br/>scripts, queue add"]
+  tui["postr (app)<br/>same binary"]
+  gui["postr-gui<br/>native, coming"]
+  state[("~/.config/postr<br/>queue.json, history.jsonl,<br/>publishing.json, settings")]
+  sched["scheduler<br/>launchd / systemd, the only thing that posts"]
+  yt["YouTube, LinkedIn"]
+  ig["Instagram"]
+  tun["tunnel<br/>devtunnel, then cloudflared"]
+
+  cli --> state
+  tui --> state
+  gui --> state
+  state -- "queue" --> sched
+  sched -- "status, history" --> state
+  sched --> yt
+  sched --> ig
+  tun -- "media link" --> ig
+```
+
 ## The app
 
 Seven tabs: Home, YouTube, Instagram, LinkedIn, Queue, Accounts, Settings. The bottom line shows a few keys, `?` opens all of them.
