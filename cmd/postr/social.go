@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/nkapila6/postr/internal/accounts"
 	"github.com/nkapila6/postr/internal/folder"
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/linkedin"
@@ -101,12 +102,7 @@ func printAllAccounts() error {
 	return w.Flush()
 }
 
-func day(t time.Time) string {
-	if t.IsZero() {
-		return "?"
-	}
-	return t.Format("Jan 02 2006")
-}
+func day(t time.Time) string { return accounts.Day(t) }
 
 func soon(t time.Time) string {
 	if d := time.Until(t); !t.IsZero() && d < 7*24*time.Hour {

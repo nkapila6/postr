@@ -286,7 +286,7 @@ func (m *app) alignForm() tea.Cmd {
 		}
 	}
 	var opts []huh.Option[string]
-	for _, a := range accounts() {
+	for _, a := range allAccounts() {
 		if !self[a.platform] {
 			key := a.platform + ":" + a.name
 			opts = append(opts, huh.NewOption(accountLabel(key), key))

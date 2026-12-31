@@ -76,7 +76,7 @@ func (m *app) openInbox() tea.Cmd {
 		defer cancel()
 		var out []inboxItem
 		var errs []string
-		for _, a := range accounts() {
+		for _, a := range allAccounts() {
 			switch a.platform {
 			case "youtube":
 				c, err := youtube.Open(a.name)

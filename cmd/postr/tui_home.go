@@ -19,14 +19,12 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/nkapila6/postr/internal/accounts"
 	"github.com/nkapila6/postr/internal/config"
 	"github.com/nkapila6/postr/internal/folder"
-	"github.com/nkapila6/postr/internal/instagram"
-	"github.com/nkapila6/postr/internal/linkedin"
 	"github.com/nkapila6/postr/internal/queue"
 	"github.com/nkapila6/postr/internal/service"
 	"github.com/nkapila6/postr/internal/status"
-	"github.com/nkapila6/postr/internal/youtube"
 )
 
 // --- data ---
@@ -51,7 +49,7 @@ type homeData struct {
 func loadHome(dir string) tea.Cmd {
 	return func() tea.Msg {
 		var h homeData
-		h.accounts = accounts()
+		h.accounts = allAccounts()
 		if items, src, err := folder.Load(dir); err == nil {
 			h.clips, h.src = len(items), src
 			for _, d := range allDests() {
@@ -79,49 +77,19 @@ func loadHome(dir string) tea.Cmd {
 
 func allDests() []dest {
 	var out []dest
-	for _, a := range accounts() {
+	for _, a := range allAccounts() {
 		out = append(out, dest{a.platform, a.name})
 	}
 	return out
 }
 
-func accounts() []acct {
+// allAccounts is accounts.List in the TUI's own shape.
+func allAccounts() []acct {
 	var out []acct
-	yts, _ := youtube.Accounts()
-	for _, x := range yts {
-		out = append(out, acct{platform: "youtube", name: x.Name, who: or(x.Channel, "?"), login: "renews itself"})
-	}
-	igs, _ := instagram.Accounts()
-	for _, x := range igs {
-		if x.Unified && x.Expires.IsZero() {
-			out = append(out, acct{platform: "instagram", name: x.Name, who: x.Username, login: "set in Meta"})
-			continue
-		}
-		out = append(out, expiry(acct{platform: "instagram", name: x.Name, who: x.Username}, x.Expires))
-	}
-	lis, _ := linkedin.Accounts()
-	for _, x := range lis {
-		who := or(x.Label, x.Author)
-		if x.Page() {
-			who += " (page)"
-		}
-		out = append(out, expiry(acct{platform: "linkedin", name: x.Name, who: who, page: x.Page(), urn: x.Author}, x.Expires))
+	for _, x := range accounts.List() {
+		out = append(out, acct{platform: x.Platform, name: x.Name, who: x.Who, login: x.Login, page: x.Page, urn: x.URN, state: x.State})
 	}
 	return out
-}
-
-func expiry(a acct, t time.Time) acct {
-	switch left := time.Until(t); {
-	case t.IsZero():
-		a.login = "unknown"
-	case left <= 0:
-		a.login, a.state = "expired "+day(t), 2
-	case left < 7*24*time.Hour:
-		a.login, a.state = "until "+day(t)+", renew", 1
-	default:
-		a.login = "until " + day(t)
-	}
-	return a
 }
 
 // --- home ---

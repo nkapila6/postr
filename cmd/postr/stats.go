@@ -142,7 +142,7 @@ func statSeries(platform, id string) []statRow {
 // and returns everything it fetched (recorded or not).
 func snapshotAll(ctx context.Context) []statRow {
 	var all []statRow
-	for _, a := range accounts() {
+	for _, a := range allAccounts() {
 		switch a.platform {
 		case "youtube":
 			if c, err := youtube.Open(a.name); err == nil {

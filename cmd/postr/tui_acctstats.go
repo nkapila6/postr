@@ -58,7 +58,7 @@ func (m *app) loadAcctStats(force bool) tea.Cmd {
 		var wg sync.WaitGroup
 		var rows []statRow
 		now := time.Now()
-		for _, a := range accounts() {
+		for _, a := range allAccounts() {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()

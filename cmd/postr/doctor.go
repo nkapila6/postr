@@ -19,7 +19,7 @@ import (
 // against its API, which is slower and spends a little quota.
 func doctorChecks(ctx context.Context, online bool) []check {
 	var out []check
-	for _, a := range accounts() {
+	for _, a := range allAccounts() {
 		name := platformName(a.platform) + " " + a.name
 		switch {
 		case online:
