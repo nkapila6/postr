@@ -278,7 +278,7 @@ func zoomDialog(d snap) {
 		ui.Row().Style(rowS, s.Gap(10)).Children(func() {
 			ui.Text(w.name).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(ink))
 			ui.Spacer()
-			ui.Segmented(zoomN, names...).Style(s.Width(float32(96 * len(names))))
+			ui.Segmented(zoomN, names...).Style(s.Width(s.MaxContent))
 			btn("Close", false, func() { zoom.Set("") })
 		})
 		ui.Dynamic(func() {

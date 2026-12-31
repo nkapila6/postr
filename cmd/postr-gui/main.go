@@ -89,7 +89,10 @@ func screenshots(dir string) error {
 	if err := hoverShots(dir); err != nil {
 		return err
 	}
-	return actionShots(dir)
+	if err := actionShots(dir, true); err != nil {
+		return err
+	}
+	return actionShots(dir, false)
 }
 
 func savePNG(tt *ui.Tester, path string) error {
@@ -103,7 +106,11 @@ func savePNG(tt *ui.Tester, path string) error {
 
 // actionShots draws the queue with rows picked and a post open. Nothing is
 // clicked, so nothing is written.
-func actionShots(dir string) error {
+func actionShots(dir string, dark bool) error {
+	suf := ""
+	if !dark {
+		suf = "-light"
+	}
 	var first *queue.Job
 	n := 0
 	for _, j := range get().jobs {
@@ -118,16 +125,16 @@ func actionShots(dir string) error {
 		}
 	}
 	page := ui.NewSignal("queue")
-	tt := ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1000, ui.TesterOptions{Dark: true})
+	tt := ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1000, ui.TesterOptions{Dark: dark})
 	tt.SetScale(2)
 	tt.Frame()
-	err := savePNG(tt, filepath.Join(dir, "queue-picked.png"))
+	err := savePNG(tt, filepath.Join(dir, "queue-picked"+suf+".png"))
 	clearPicks()
 	if err == nil && first != nil {
 		openJob.Set(first.ID)
 		tt.Frame()
 		tt.Frame()
-		err = savePNG(tt, filepath.Join(dir, "queue-open.png"))
+		err = savePNG(tt, filepath.Join(dir, "queue-open"+suf+".png"))
 		openJob.Set("")
 	}
 	tt.Close()
@@ -138,10 +145,10 @@ func actionShots(dir string) error {
 	calMonth.Set(first.At.Local().Format("2006-01"))
 	calDay.Set(dayKey(first.At))
 	page = ui.NewSignal("calendar")
-	tt = ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1200, ui.TesterOptions{Dark: true})
+	tt = ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1200, ui.TesterOptions{Dark: dark})
 	tt.SetScale(2)
 	tt.Frame()
-	err = savePNG(tt, filepath.Join(dir, "calendar-day.png"))
+	err = savePNG(tt, filepath.Join(dir, "calendar-day"+suf+".png"))
 	tt.Close()
 	calDay.Set("")
 	calMonth.Set(time.Now().Format("2006-01"))
@@ -158,13 +165,13 @@ func actionShots(dir string) error {
 		{"home-zoom-days", func() { zoomN.Set(2); zoom.Set("days") }},
 	} {
 		page = ui.NewSignal("home")
-		tt = ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1100, ui.TesterOptions{Dark: true})
+		tt = ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1100, ui.TesterOptions{Dark: dark})
 		tt.SetScale(2)
 		tt.Frame()
 		st.set()
 		tt.Frame()
 		tt.Frame()
-		err = savePNG(tt, filepath.Join(dir, st.name+".png"))
+		err = savePNG(tt, filepath.Join(dir, st.name+suf+".png"))
 		tt.Close()
 		zoom.Set("")
 		homeEdit.Set(false)

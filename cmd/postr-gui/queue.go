@@ -108,7 +108,7 @@ func queuePage(rev *ui.Signal[int]) {
 	d := get()
 	opts, names := acctOptions(d)
 	ui.Row().Style(rowS, s.Gap(10)).Children(func() {
-		ui.Segmented(qState, "All", "Waiting", "Drafts", "Needs you", "Posted").Style(s.Width(420))
+		ui.Segmented(qState, "All", "Waiting", "Drafts", "Needs you", "Posted").Style(s.Width(s.MaxContent))
 		ui.SelectNamed(qAcct, opts, func(v string) string { return names[v] }).Label("Account").Style(s.Width(210))
 		ui.TextInput(qSearch).Label("Search").Placeholder("Search posts").Style(s.Width(200))
 		ui.Spacer()
