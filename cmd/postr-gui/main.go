@@ -5,6 +5,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/nkapila6/postr/internal/queue"
 	"image/png"
 	"log"
 	"os"
@@ -85,7 +86,52 @@ func screenshots(dir string) error {
 			}
 		}
 	}
-	return hoverShots(dir)
+	if err := hoverShots(dir); err != nil {
+		return err
+	}
+	return actionShots(dir)
+}
+
+func savePNG(tt *ui.Tester, path string) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return png.Encode(f, tt.Image())
+}
+
+// actionShots draws the queue with rows picked and a post open. Nothing is
+// clicked, so nothing is written.
+func actionShots(dir string) error {
+	var first *queue.Job
+	n := 0
+	for _, j := range get().jobs {
+		if j.Status == queue.Pending {
+			if first == nil {
+				first = j
+			}
+			if n < 2 {
+				picked[j.ID] = true
+				n++
+			}
+		}
+	}
+	page := ui.NewSignal("queue")
+	tt := ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1000, ui.TesterOptions{Dark: true})
+	tt.SetScale(2)
+	tt.Frame()
+	err := savePNG(tt, filepath.Join(dir, "queue-picked.png"))
+	clearPicks()
+	if err == nil && first != nil {
+		openJob.Set(first.ID)
+		tt.Frame()
+		tt.Frame()
+		err = savePNG(tt, filepath.Join(dir, "queue-open.png"))
+		openJob.Set("")
+	}
+	tt.Close()
+	return err
 }
 
 // hoverShots draws Home with the pointer over each chart, to check the tips.

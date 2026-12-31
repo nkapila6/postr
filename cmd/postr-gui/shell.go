@@ -60,6 +60,7 @@ func app(page *ui.Signal[string], rev *ui.Signal[int], live bool) func() {
 				})
 			}
 		})
+		postDialog(rev)
 	}
 }
 
