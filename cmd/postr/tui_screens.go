@@ -18,6 +18,7 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/nkapila6/postr/internal/feed"
 	"github.com/nkapila6/postr/internal/queue"
 	"github.com/nkapila6/postr/internal/status"
 	"github.com/nkapila6/postr/internal/youtube"
@@ -33,7 +34,7 @@ func (i videoItem) FilterValue() string { return i.v.Title + " " + i.v.ID }
 type videoDelegate struct {
 	st  *styles
 	top int64 // most views in the list, so the bars compare
-	as  *acctStats
+	as  *feed.AccountStats
 }
 
 func (d videoDelegate) Height() int                         { return 1 }

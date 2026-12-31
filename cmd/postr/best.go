@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nkapila6/postr/internal/cache"
+	"github.com/nkapila6/postr/internal/feed"
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/youtube"
 )
@@ -72,7 +73,7 @@ func accountHours(ctx context.Context, d dest, fetch bool) []int {
 		}
 		h = ytHourPoints(vids)
 	case "instagram":
-		var hit igCached
+		var hit feed.IGPosts
 		if !cache.Get("ig-list-"+d.Account, anyAge, &hit) && fetch {
 			if c, err := instagram.Open(d.Account); err == nil {
 				hit.Media, _ = c.List(ctx, 25)

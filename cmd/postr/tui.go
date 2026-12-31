@@ -24,6 +24,7 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/nkapila6/postr/internal/feed"
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/queue"
 	"github.com/nkapila6/postr/internal/status"
@@ -210,7 +211,7 @@ type app struct {
 	ytVids  map[string][]youtube.Video
 	igMedia map[string][]instagram.Media
 	igQuota map[string][2]int
-	astats  acctStats
+	astats  feed.AccountStats
 	// audience retention per video id, and the video waiting for a fetch
 	retention map[string]retention
 	retWant   *youtube.Video
@@ -364,7 +365,7 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.gotRetention(msg)
 		return m, nil
 	case acctStatsMsg:
-		m.astats = acctStats(msg)
+		m.astats = feed.AccountStats(msg)
 		return m, nil
 	case inboxMsg:
 		m.inbox.items, m.inbox.errs, m.inbox.loading = msg.items, msg.errs, false
@@ -374,7 +375,7 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.errs["youtube:"+msg.acc] = msg.err
 		if msg.err == nil {
 			m.ytVids[msg.acc] = msg.vids
-			go recordStats(ytStatRows(msg.acc, msg.vids))
+			go feed.Record(feed.YouTubeRows(msg.acc, msg.vids))
 		}
 		if m.tab == tabYT && m.curAcc("youtube") == msg.acc {
 			m.setVideos()
@@ -387,7 +388,7 @@ func (m *app) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			m.igMedia[msg.acc] = msg.media
 			m.igQuota[msg.acc] = [2]int{msg.used, msg.total}
-			go recordStats(igStatRows(msg.acc, msg.media))
+			go feed.Record(feed.InstagramRows(msg.acc, msg.media))
 		}
 		return m, nil
 

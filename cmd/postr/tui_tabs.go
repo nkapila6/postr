@@ -13,7 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 
-	"github.com/nkapila6/postr/internal/cache"
+	"github.com/nkapila6/postr/internal/feed"
 	"github.com/nkapila6/postr/internal/history"
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/linkedin"
@@ -77,33 +77,16 @@ func (m *app) loadAcc(a acct, force bool) tea.Cmd {
 			return func() tea.Msg { return ytLoaded{acc: a.name, err: err} }
 		}
 		return func() tea.Msg {
-			var vids []youtube.Video
-			if !force && cache.Get("yt-list-"+a.name, cache.ListTTL, &vids) {
-				return ytLoaded{a.name, vids, nil}
-			}
-			vids, err := c.List(ctx, 50)
-			if err == nil {
-				cache.Set("yt-list-"+a.name, vids)
-			}
+			vids, err := feed.YouTubePosts(ctx, c, a.name, force)
 			return ytLoaded{a.name, vids, err}
 		}
 	case "instagram":
 		return func() tea.Msg {
-			var hit igCached
-			if !force && cache.Get("ig-list-"+a.name, cache.ListTTL, &hit) {
-				return igLoaded{a.name, hit.Media, hit.Used, hit.Total, nil}
-			}
-			c, err := instagram.Open(a.name)
+			hit, err := feed.InstagramPosts(ctx, a.name, force)
 			if err != nil {
 				return igLoaded{acc: a.name, err: err}
 			}
-			media, err := c.List(ctx, 25)
-			if err != nil {
-				return igLoaded{acc: a.name, err: err}
-			}
-			used, total, _ := c.Quota(ctx)
-			cache.Set("ig-list-"+a.name, igCached{media, used, total})
-			return igLoaded{a.name, media, used, total, nil}
+			return igLoaded{a.name, hit.Media, hit.Used, hit.Total, nil}
 		}
 	case "linkedin":
 		return func() tea.Msg { return loadLinkedIn(ctx, a) }

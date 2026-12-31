@@ -1,8 +1,3 @@
 package main
 
-import "github.com/nkapila6/postr/internal/instagram"
-
-type igCached struct {
-	Media       []instagram.Media
-	Used, Total int
-}
+// The disk cache lives in internal/cache, the cached loaders in internal/feed.

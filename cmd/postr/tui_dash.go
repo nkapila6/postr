@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"tuios.dev/plot"
 
+	"github.com/nkapila6/postr/internal/feed"
 	"github.com/nkapila6/postr/internal/queue"
 	"github.com/nkapila6/postr/internal/status"
 )
@@ -94,7 +95,7 @@ func (m *app) dashTiles(mw int) string {
 		case "youtube":
 			if st, ok := m.astats.YT[a.name]; ok {
 				total, unit = short(int(st.Subscribers)), " subs"
-				delta, hasDelta = followerChange("youtube:"+a.name, st.Subscribers)
+				delta, hasDelta = feed.FollowerChange("youtube:"+a.name, st.Subscribers)
 				allTime = short(int(st.Views)) + " views all time"
 			}
 			month = monthly
@@ -109,7 +110,7 @@ func (m *app) dashTiles(mw int) string {
 		case "instagram":
 			if p, ok := m.astats.IGProf[a.name]; ok {
 				total, unit = short(int(p.Followers)), " followers"
-				delta, hasDelta = followerChange("instagram:"+a.name, p.Followers)
+				delta, hasDelta = feed.FollowerChange("instagram:"+a.name, p.Followers)
 				allTime = fmt.Sprintf("%d posts all time", p.Media)
 			}
 			month = monthly

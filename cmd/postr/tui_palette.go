@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/nkapila6/postr/internal/feed"
 )
 
 type palEntry struct {
@@ -74,12 +75,12 @@ func (m *app) palEntries() []palEntry {
 		palEntry{"action", "Edit upload.md", func() tea.Cmd { return m.editUpload() }},
 		palEntry{"action", "Comments inbox: every account", func() tea.Cmd { return m.openInbox() }},
 		palEntry{"action", "This week's summary", func() tea.Cmd {
-			var fresh []statRow
+			var fresh []feed.Row
 			for acc, vs := range m.ytVids {
-				fresh = append(fresh, ytStatRows(acc, vs)...)
+				fresh = append(fresh, feed.YouTubeRows(acc, vs)...)
 			}
 			for acc, ms := range m.igMedia {
-				fresh = append(fresh, igStatRows(acc, ms)...)
+				fresh = append(fresh, feed.InstagramRows(acc, ms)...)
 			}
 			_, m.flash = weekSummary(fresh)
 			return nil

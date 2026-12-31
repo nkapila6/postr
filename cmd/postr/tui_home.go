@@ -21,6 +21,7 @@ import (
 
 	"github.com/nkapila6/postr/internal/accounts"
 	"github.com/nkapila6/postr/internal/config"
+	"github.com/nkapila6/postr/internal/feed"
 	"github.com/nkapila6/postr/internal/folder"
 	"github.com/nkapila6/postr/internal/queue"
 	"github.com/nkapila6/postr/internal/service"
@@ -59,18 +60,7 @@ func loadHome(dir string) tea.Cmd {
 				}
 			}
 		}
-		if store, err := queue.Open(); err == nil {
-			jobs, _ := store.List()
-			sort.Slice(jobs, func(a, b int) bool { return jobs[a].At.Before(jobs[b].At) })
-			for _, j := range jobs {
-				if j.Status == queue.Pending {
-					h.waiting++
-					if len(h.upcoming) < 6 {
-						h.upcoming = append(h.upcoming, j)
-					}
-				}
-			}
-		}
+		h.waiting, h.upcoming = feed.Upcoming(6)
 		return homeMsg(h)
 	}
 }

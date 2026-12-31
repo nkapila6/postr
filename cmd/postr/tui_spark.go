@@ -9,6 +9,7 @@ import (
 	"tuios.dev/plot"
 
 	"charm.land/lipgloss/v2"
+	"github.com/nkapila6/postr/internal/feed"
 )
 
 var sparkBars = []rune("▁▂▃▄▅▆▇█")
@@ -161,8 +162,8 @@ func (m *app) bestTimesView() {
 // growth draws a post's numbers over time as a braille line chart, one
 // point per snapshot, plus a line saying how much it grew.
 func (m *app) growth(platform, id, what string) []string {
-	rows := statSeries(platform, id)
-	val := func(r statRow) int64 {
+	rows := feed.Series(platform, id)
+	val := func(r feed.Row) int64 {
 		if what == "views" {
 			return r.Views
 		}
