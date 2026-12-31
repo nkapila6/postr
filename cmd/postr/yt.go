@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/nkapila6/postr/internal/history"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,6 +160,7 @@ func cmdYT(ctx context.Context, args []string) error {
 		if err := yt.Delete(ctx, v.ID); err != nil {
 			return err
 		}
+		history.MarkDeleted("youtube", v.ID) // so stats stop counting it
 		fmt.Println("deleted", v.ID)
 		return nil
 
