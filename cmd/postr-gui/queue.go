@@ -20,8 +20,9 @@ var (
 	flash    = ui.NewSignal("")
 
 	// picked rows for the bulk bar; the signal says when the set changed
-	picked  = map[string]bool{}
-	pickRev = ui.NewSignal(0)
+	picked      = map[string]bool{}
+	pickRev     = ui.NewSignal(0)
+	bulkConfirm = ui.NewSignal(false) // the bulk bar asking before removing
 )
 
 var qStates = []string{"", "waiting", "drafts", "needs", "posted"}
@@ -92,12 +93,16 @@ func acctOptions(d snap) ([]string, map[string]string) {
 // reloads at once instead of waiting for the next tick.
 func edit(rev *ui.Signal[int], done string, fn func(*queue.Store) error) {
 	store, err := queue.Open()
+	var before []*queue.Job
 	if err == nil {
+		before, _ = store.List()
 		err = fn(store)
 	}
 	if err != nil {
 		flash.Set("couldn't: " + err.Error())
 	} else {
+		after, _ := store.List()
+		lastUndo.Set(queue.Diff(done, before, after))
 		flash.Set(done)
 	}
 	update(loadLocal)
@@ -110,9 +115,14 @@ func queuePage(rev *ui.Signal[int]) {
 	ui.Row().Style(rowS, s.Gap(10)).Children(func() {
 		ui.Segmented(qState, "All", "Waiting", "Drafts", "Needs you", "Posted").Style(s.Width(s.MaxContent))
 		ui.SelectNamed(qAcct, opts, func(v string) string { return names[v] }).Label("Account").Style(s.Width(210))
-		ui.TextInput(qSearch).Label("Search").Placeholder("Search posts").Style(s.Width(200))
+		search := ui.TextInput(qSearch).Label("Search").Placeholder("Search posts").Style(s.Width(200))
+		if focusSearch {
+			focusSearch = false
+			search.Focus()
+		}
 		ui.Spacer()
-		ui.Text(flash).Style(small)
+		flashLine(rev)
+		btn("New draft", true, func() { startDraft("") }).Tooltip("or drop a video or picture on the window")
 	})
 	bulkBar(rev)
 	ui.Dynamic(func() {
@@ -231,10 +241,10 @@ func bulkBar(rev *ui.Signal[int]) {
 				clearPicks()
 				postr(rev, plural(len(ids), "post", "posts")+" moved to drafts", append([]string{"queue", "draft"}, ids...)...)
 			})
-			confirm := ui.NewSignal(false)
 			ui.Dynamic(func() {
-				if confirm.Get() {
+				if bulkConfirm.Get() {
 					btn("Remove "+plural(len(ids), "post", "posts"), true, func() {
+						bulkConfirm.Set(false)
 						clearPicks()
 						edit(rev, "removed "+plural(len(ids), "post", "posts"), func(st *queue.Store) error {
 							return st.Update(func(jobs []*queue.Job) ([]*queue.Job, error) {
@@ -246,9 +256,9 @@ func bulkBar(rev *ui.Signal[int]) {
 					})
 					return
 				}
-				btn("Remove", false, func() { confirm.Set(true) })
+				btn("Remove", false, func() { bulkConfirm.Set(true) })
 			})
-			btn("Clear", false, clearPicks)
+			btn("Clear", false, func() { bulkConfirm.Set(false); clearPicks() })
 		})
 	})
 }

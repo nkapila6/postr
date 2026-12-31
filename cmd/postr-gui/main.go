@@ -163,6 +163,7 @@ func actionShots(dir string, dark bool) error {
 		{"home-edit", func() { homeEdit.Set(true) }},
 		{"home-zoom", func() { homeEdit.Set(false); zoomN.Set(2); zoom.Set("views") }},
 		{"home-zoom-days", func() { zoomN.Set(2); zoom.Set("days") }},
+		{"new-draft", func() { zoom.Set(""); startDraft("") }},
 	} {
 		page = ui.NewSignal("home")
 		tt = ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1100, ui.TesterOptions{Dark: dark})
@@ -175,6 +176,7 @@ func actionShots(dir string, dark bool) error {
 		tt.Close()
 		zoom.Set("")
 		homeEdit.Set(false)
+		newOpen.Set(false)
 		if err != nil {
 			return err
 		}

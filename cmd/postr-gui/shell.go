@@ -34,34 +34,46 @@ func goPage(id string) {
 }
 
 func app(page *ui.Signal[string], rev *ui.Signal[int], live bool) func() {
-	curPage = page
+	curPage, curRev = page, rev
 	return func() {
 		uiCtx = ui.Current()
+		shortcuts(page, rev)
 		if live {
 			startLoops(uiCtx, rev)
 		}
-		// the layout setting can change while the window is open
-		ui.DynamicOn(func() string { rev.Get(); return currentLayout() }, func(l string) {
-			switch l {
-			case "top":
-				topLayout(page, rev, live)
-			case "rail":
-				railLayout(page, rev, live)
-			case "side":
-				sideLayout(page, rev, live)
-			default:
-				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(bg)).Children(func() {
-					sidebar(page, rev, live)
-					ui.ScrollView().Style(s.Grow(1), s.Basis(0)).Children(func() {
-						ui.Column().Style(s.Padding(22, 26, 26, 26), s.Gap(16)).Children(func() {
-							header(page, rev)
-							pageBody(page, rev)
+		// files dropped anywhere on the window start a draft
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).
+			OnFileDragOver(dropOver.Set).OnFileDrop(onDrop).Children(func() {
+			// the layout setting can change while the window is open
+			ui.DynamicOn(func() string { rev.Get(); return currentLayout() }, func(l string) {
+				switch l {
+				case "top":
+					topLayout(page, rev, live)
+				case "rail":
+					railLayout(page, rev, live)
+				case "side":
+					sideLayout(page, rev, live)
+				default:
+					ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(bg)).Children(func() {
+						sidebar(page, rev, live)
+						ui.ScrollView().Style(s.Grow(1), s.Basis(0)).Children(func() {
+							ui.Column().Style(s.Padding(22, 26, 26, 26), s.Gap(16)).Children(func() {
+								header(page, rev)
+								pageBody(page, rev)
+							})
 						})
 					})
+				}
+			})
+			ui.Show(dropOver.Get, func() {
+				ui.Column().Style(s.Position(s.Absolute), s.Insets(12), s.Radius(16), s.BorderWidth(2), s.BorderColor(brand),
+					s.Background(brand.Alpha(0.10)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text("Drop to start a draft").Style(s.FontSize(18), s.FontWeight(s.Semibold), s.TextColor(brand))
 				})
-			}
+			})
 		})
 		postDialog(rev)
+		newDraftDialog(rev)
 	}
 }
 
@@ -88,6 +100,8 @@ func pageBody(page *ui.Signal[string], rev *ui.Signal[int]) {
 		}
 	})
 }
+
+var curRev *ui.Signal[int]
 
 var calMonth = ui.NewSignal(time.Now().Format("2006-01"))
 

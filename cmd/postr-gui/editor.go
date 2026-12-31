@@ -26,20 +26,91 @@ var (
 func postr(rev *ui.Signal[int], done string, args ...string) {
 	busy.Set(true)
 	flash.Set("working...")
+	var before []*queue.Job
+	if st, err := queue.Open(); err == nil {
+		before, _ = st.List()
+	}
 	go func() {
 		out, err := exec.Command(postrBin(), args...).CombinedOutput()
+		var after []*queue.Job
+		if st, e := queue.Open(); e == nil && err == nil {
+			after, _ = st.List()
+		}
 		uiCtx.Post(func() {
 			busy.Set(false)
 			msg := done
 			if err != nil {
 				msg = "couldn't: " + strings.TrimSpace(string(out))
-			} else if w := warnings(string(out)); w != "" {
-				msg = done + " (" + w + ")"
+			} else {
+				lastUndo.Set(queue.Diff(done, before, after))
+				if w := warnings(string(out)); w != "" {
+					msg = done + " (" + w + ")"
+				}
 			}
 			flash.Set(msg)
 			update(loadLocal)
 			rev.Set(rev.Peek() + 1)
 		})
+	}()
+}
+
+var lastUndo = ui.NewSignal[*queue.Undo](nil)
+
+// flashLine is the last message, with Undo while the last change can be taken back.
+func flashLine(rev *ui.Signal[int]) {
+	ui.Row().Style(rowS, s.Gap(8)).Children(func() {
+		ui.Text(flash).Style(small)
+		ui.Show(func() bool { return lastUndo.Get() != nil && !busy.Get() }, func() {
+			ui.Text("Undo").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(brand), s.Cursor(s.CursorPointer)).
+				Label("Undo").Focusable().OnClick(func() { undo(rev) })
+		})
+	})
+}
+
+// undo puts the jobs the last change touched back. Posts already sent stay
+// sent. Restored posts YouTube already holds get their time re-sent through
+// the CLI, like any other time change.
+func undo(rev *ui.Signal[int]) {
+	u := lastUndo.Peek()
+	if u == nil {
+		return
+	}
+	lastUndo.Set(nil)
+	st, err := queue.Open()
+	var restored []*queue.Job
+	var skipped int
+	if err == nil {
+		restored, _, skipped, err = st.Undo(u)
+	}
+	if err != nil {
+		flash.Set("couldn't undo: " + err.Error())
+		return
+	}
+	msg := "undid " + u.Label
+	if skipped > 0 {
+		msg += fmt.Sprintf(" (%d already went out, left alone)", skipped)
+	}
+	flash.Set(msg)
+	update(loadLocal)
+	rev.Set(rev.Peek() + 1)
+	var yt []*queue.Job
+	for _, j := range restored {
+		if _, ok := j.Results["youtube"]; ok && j.Status != queue.Done {
+			yt = append(yt, j)
+		}
+	}
+	if len(yt) == 0 {
+		return
+	}
+	go func() {
+		for _, j := range yt {
+			switch j.Status {
+			case queue.Draft:
+				exec.Command(postrBin(), "queue", "draft", j.ID).Run()
+			case queue.Pending:
+				exec.Command(postrBin(), "queue", "schedule", j.ID, j.At.Local().Format("2006-01-02 15:04")).Run()
+			}
+		}
 	}()
 }
 

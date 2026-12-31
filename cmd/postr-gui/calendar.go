@@ -83,7 +83,7 @@ func calendarPage(rev *ui.Signal[int]) {
 						Label(name).Focusable().OnClick(func() { calMonth.Set(first.AddDate(0, months, 0).Format("2006-01")) }).
 						Children(func() { ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(sub)) })
 				}
-				ui.Text(flash).Style(small)
+				flashLine(curRev)
 				nav(icLeft, "Previous month", -1)
 				btn("Today", false, func() { calMonth.Set(time.Now().Format("2006-01")) })
 				nav(icRight, "Next month", 1)
@@ -221,7 +221,11 @@ func calPill(it calItem) {
 func draftTray(drafts []*queue.Job) {
 	d := get()
 	ui.Column().Style(cardS, s.Width(250), s.Gap(8)).Children(func() {
-		ui.Text("Drafts").Style(h2)
+		ui.Row().Style(rowS).Children(func() {
+			ui.Text("Drafts").Style(h2)
+			ui.Spacer()
+			btn("New", false, func() { startDraft("") })
+		})
 		if len(drafts) == 0 {
 			ui.Text("No drafts. Move a post to drafts from the queue, or postr post FILE --draft.").Style(small)
 			return

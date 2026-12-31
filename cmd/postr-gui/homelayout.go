@@ -145,7 +145,7 @@ func homeLayout(d snap, page *ui.Signal[string]) {
 				ui.Text("Drag a block by its handle to move it. Sizes and hiding stick, in ~/.config/postr/gui.json.").Style(small)
 			}
 			ui.Spacer()
-			ui.Text(flash).Style(small)
+			flashLine(curRev)
 			if editing {
 				btn("Reset", false, func() { layout = slices.Clone(defaultHome); saveLayout() })
 				btn("Done", true, func() { homeEdit.Set(false) })
