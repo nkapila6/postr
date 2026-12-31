@@ -15,6 +15,7 @@ import (
 	"charm.land/huh/v2"
 	"github.com/nkapila6/postr/internal/folder"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/service"
 	"github.com/nkapila6/postr/internal/status"
 	"github.com/nkapila6/postr/internal/youtube"
 )
@@ -124,7 +125,7 @@ func (m *app) postAgain(j *queue.Job) tea.Cmd {
 // every mouse move and launchctl isn't free.
 func (m *app) scheduler() (bool, bool) {
 	if time.Since(m.schedAt) > 10*time.Second {
-		m.schedOK, m.schedKnown = daemonRunning()
+		m.schedOK, m.schedKnown = service.Running()
 		m.schedAt = time.Now()
 		m.schedLabel = ""
 		if st, ok := status.Daemon(); ok && m.schedOK && status.PIDAlive(st.PID) {

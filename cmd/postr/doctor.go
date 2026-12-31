@@ -11,6 +11,7 @@ import (
 
 	"github.com/nkapila6/postr/internal/history"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/service"
 	"github.com/nkapila6/postr/internal/tunnel"
 )
 
@@ -35,7 +36,7 @@ func doctorChecks(ctx context.Context, online bool) []check {
 		}
 	}
 
-	switch on, known := daemonRunning(); {
+	switch on, known := service.Running(); {
 	case on:
 		out = append(out, ok("scheduler is running"))
 	case known:

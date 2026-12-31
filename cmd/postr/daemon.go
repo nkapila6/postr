@@ -17,15 +17,16 @@ import (
 
 	"github.com/nkapila6/postr/internal/config"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/service"
 	"github.com/nkapila6/postr/internal/status"
 )
 
-const agentLabel = "dev.postr.agent"
+const agentLabel = service.AgentLabel
 
 // service is the OS's way of keeping the scheduler running: a launchd
 // LaunchAgent on macOS, a systemd user service on Linux. Both run as you,
 // start at login and restart it if it dies; no root needed.
-type service struct {
+type agent struct {
 	file, logPath string
 	body          func(exe string) []byte
 	load          func() error // start it from file
@@ -36,10 +37,10 @@ type service struct {
 	tip           func() // printed after an install
 }
 
-func newService() (service, error) {
+func newService() (agent, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return service{}, err
+		return agent{}, err
 	}
 	switch runtime.GOOS {
 	case "darwin":
@@ -47,30 +48,17 @@ func newService() (service, error) {
 	case "linux":
 		return systemdService(home)
 	}
-	return service{}, fmt.Errorf("daemon install works on macOS and Linux; on %s run `postr run` under your own service manager", runtime.GOOS)
+	return agent{}, fmt.Errorf("daemon install works on macOS and Linux; on %s run `postr run` under your own service manager", runtime.GOOS)
 }
 
-// logPath is where the scheduler's log goes.
-func logPath() string {
-	home, _ := os.UserHomeDir()
-	if runtime.GOOS == "darwin" {
-		return filepath.Join(home, "Library", "Logs", "postr.log")
-	}
-	state := os.Getenv("XDG_STATE_HOME")
-	if state == "" {
-		state = filepath.Join(home, ".local", "state")
-	}
-	return filepath.Join(state, "postr", "postr.log")
-}
-
-func launchdService(home string) service {
+func launchdService(home string) agent {
 	domain := fmt.Sprintf("gui/%d", os.Getuid())
-	target := domain + "/" + agentLabel
-	s := service{
+	target := service.LaunchdTarget()
+	s := agent{
 		file:    filepath.Join(home, "Library", "LaunchAgents", agentLabel+".plist"),
-		logPath: logPath(),
+		logPath: service.LogPath(),
 		unload:  func() { exec.Command("launchctl", "bootout", target).Run() },
-		loaded:  func() bool { return exec.Command("launchctl", "print", target).Run() == nil },
+		loaded:  service.LaunchdLoaded,
 		removed: func() {},
 		tip:     func() {},
 	}
@@ -152,7 +140,7 @@ func cmdDaemon(args []string) error {
 
 // installService writes the service file and (re)starts the scheduler, without
 // cutting off a post that's going out and without downgrading it by accident.
-func installService(svc service, exe string, force bool) error {
+func installService(svc agent, exe string, force bool) error {
 	old, running := status.Daemon()
 	running = running && status.PIDAlive(old.PID)
 	if running && !force {
@@ -412,5 +400,5 @@ func crashLoopGuard(store *queue.Store, now time.Time) {
 			}
 		}
 	}
-	desktopNotify("Scheduler keeps crashing", fmt.Sprintf("restarted %d times in %s, paused %s. Check %s, then postr queue resume", limit-1, window, strings.Join(held, ", "), logPath()))
+	desktopNotify("Scheduler keeps crashing", fmt.Sprintf("restarted %d times in %s, paused %s. Check %s, then postr queue resume", limit-1, window, strings.Join(held, ", "), service.LogPath()))
 }

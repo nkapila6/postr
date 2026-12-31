@@ -20,6 +20,7 @@ import (
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/linkedin"
 	"github.com/nkapila6/postr/internal/post"
+	"github.com/nkapila6/postr/internal/service"
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
@@ -304,7 +305,7 @@ func whenCheck(at *time.Time) check {
 	if at == nil || time.Until(*at) <= time.Minute {
 		return ok("goes out as soon as you press enter")
 	}
-	if on, known := daemonRunning(); known && !on {
+	if on, known := service.Running(); known && !on {
 		return warn("queued for %s, but the scheduler is off: turn it on in Accounts (i) or it won't go out", at.Format("Mon Jan 02 15:04"))
 	}
 	return ok("queued for %s, the scheduler sends it", at.Format("Mon Jan 02 15:04"))

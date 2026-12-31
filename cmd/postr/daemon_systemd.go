@@ -3,17 +3,18 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/nkapila6/postr/internal/service"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 )
 
-const unitName = "postr.service"
+const unitName = service.UnitName
 
-func systemdService(home string) (service, error) {
+func systemdService(home string) (agent, error) {
 	if _, err := exec.LookPath("systemctl"); err != nil {
-		return service{}, errors.New("no systemctl here; run `postr run` under your own service manager")
+		return agent{}, errors.New("no systemctl here; run `postr run` under your own service manager")
 	}
 	cfg := os.Getenv("XDG_CONFIG_HOME")
 	if cfg == "" {
@@ -22,20 +23,14 @@ func systemdService(home string) (service, error) {
 	ctl := func(args ...string) ([]byte, error) {
 		return exec.Command("systemctl", append([]string{"--user"}, args...)...).CombinedOutput()
 	}
-	s := service{
+	s := agent{
 		file:    filepath.Join(cfg, "systemd", "user", unitName),
-		logPath: logPath(),
+		logPath: service.LogPath(),
 		unload:  func() { ctl("stop", unitName) },
 		removed: func() { ctl("disable", unitName); ctl("daemon-reload") },
 	}
 	s.body = func(exe string) []byte { return systemdUnit(exe, s.logPath) }
-	s.loaded = func() bool {
-		// is-active exits 0 only for active; activating and deactivating
-		// count too, or a restart would race the old process
-		out, _ := ctl("is-active", unitName)
-		st := strings.TrimSpace(string(out))
-		return st == "active" || st == "activating" || st == "deactivating" || st == "reloading"
-	}
+	s.loaded = service.SystemdLoaded
 	s.load = func() error {
 		if out, err := ctl("daemon-reload"); err != nil {
 			return fmt.Errorf("systemctl --user daemon-reload: %v: %s", err, out)

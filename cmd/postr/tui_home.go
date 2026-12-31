@@ -24,6 +24,7 @@ import (
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/linkedin"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/service"
 	"github.com/nkapila6/postr/internal/status"
 	"github.com/nkapila6/postr/internal/youtube"
 )
@@ -626,7 +627,7 @@ func (m *app) keyAccounts(key string) tea.Cmd {
 		return m.restoreForm()
 	case "l":
 		return m.run("Scheduler log", scrMain, func() error {
-			b, err := os.ReadFile(logPath())
+			b, err := os.ReadFile(service.LogPath())
 			if err != nil {
 				return err
 			}

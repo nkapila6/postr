@@ -16,6 +16,7 @@ import (
 	"github.com/nkapila6/postr/internal/linkedin"
 	"github.com/nkapila6/postr/internal/post"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/service"
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
@@ -147,18 +148,8 @@ func submit(ctx context.Context, s *post.Spec) error {
 	return perr
 }
 
-// daemonRunning reports whether the scheduler service is loaded. The second
-// result is false where we can't tell.
-func daemonRunning() (bool, bool) {
-	svc, err := newService()
-	if err != nil {
-		return false, false
-	}
-	return svc.loaded(), true
-}
-
 func warnNoDaemon() {
-	if ok, known := daemonRunning(); known && !ok {
+	if ok, known := service.Running(); known && !ok {
 		fmt.Fprintln(os.Stderr, "note: the scheduler isn't running, so queued posts won't go out. Start it with: postr daemon install")
 	}
 }
