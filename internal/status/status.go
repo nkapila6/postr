@@ -74,8 +74,11 @@ func JobLabel(j *queue.Job) string {
 	case s.YouTube != nil:
 		who, text, media = s.YouTube.Account, s.YouTube.Title, s.YouTube.Media
 	}
+	if strings.TrimSpace(text) == "" {
+		text = s.Text // the platform's own text defaults to the spec's
+	}
 	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	if first == "" && media != "" {
+	if first == "" && media != "" && media != "none" {
 		first = media[strings.LastIndex(media, "/")+1:]
 	}
 	if len([]rune(first)) > 48 {

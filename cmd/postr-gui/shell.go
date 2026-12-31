@@ -36,8 +36,9 @@ func goPage(id string) {
 func app(page *ui.Signal[string], rev *ui.Signal[int], live bool) func() {
 	curPage = page
 	return func() {
+		uiCtx = ui.Current()
 		if live {
-			startLoops(ui.Current(), rev)
+			startLoops(uiCtx, rev)
 		}
 		// the layout setting can change while the window is open
 		ui.DynamicOn(func() string { rev.Get(); return currentLayout() }, func(l string) {
@@ -73,7 +74,7 @@ func pageBody(page *ui.Signal[string], rev *ui.Signal[int]) {
 		case "queue":
 			queuePage(rev)
 		case "calendar":
-			calendarPage()
+			calendarPage(rev)
 		case "accounts":
 			accountsPage(rev)
 		case "settings":

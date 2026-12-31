@@ -131,6 +131,20 @@ func actionShots(dir string) error {
 		openJob.Set("")
 	}
 	tt.Close()
+	if err != nil || first == nil {
+		return err
+	}
+	// the calendar on the month of the next post, that day open
+	calMonth.Set(first.At.Local().Format("2006-01"))
+	calDay.Set(dayKey(first.At))
+	page = ui.NewSignal("calendar")
+	tt = ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1200, ui.TesterOptions{Dark: true})
+	tt.SetScale(2)
+	tt.Frame()
+	err = savePNG(tt, filepath.Join(dir, "calendar-day.png"))
+	tt.Close()
+	calDay.Set("")
+	calMonth.Set(time.Now().Format("2006-01"))
 	return err
 }
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -15,9 +16,38 @@ type calItem struct {
 	account string
 	col     s.Color
 	posted  bool
+	id      string // queued posts only
+	text    string
+	url     string // posted ones
 }
 
-func calendarPage() {
+func firstLine(t string) string {
+	f, _, _ := strings.Cut(strings.TrimSpace(t), "\n")
+	return f
+}
+
+var calDay = ui.NewSignal("") // the day picked for the panel under the month
+
+// moveTo reschedules a post to day, keeping its time of day.
+func moveTo(rev *ui.Signal[int], id string, day time.Time) {
+	j := findJob(id)
+	if j == nil {
+		return
+	}
+	t := j.At.Local()
+	at := time.Date(day.Year(), day.Month(), day.Day(), t.Hour(), t.Minute(), 0, 0, time.Local)
+	if at.Before(time.Now()) {
+		flash.Set("that time has passed; pick a later day")
+		return
+	}
+	verb := "moved"
+	if j.Status == queue.Draft {
+		verb = "scheduled"
+	}
+	postr(rev, verb+" to "+at.Format("Mon 2 Jan 15:04")+": "+jobText(j), "queue", "schedule", id, at.Format("2006-01-02 15:04"))
+}
+
+func calendarPage(rev *ui.Signal[int]) {
 	d := get()
 	month, err := time.ParseInLocation("2006-01", calMonth.Peek(), time.Local)
 	if err != nil {
@@ -28,81 +58,192 @@ func calendarPage() {
 	for _, j := range d.jobs {
 		if j.Status == queue.Pending {
 			plat, acc := jobPlatform(j), jobAccount(j)
-			items[dayKey(j.At)] = append(items[dayKey(j.At)], calItem{j.At, acc, acctPalette[accountColor(d.accts, plat, acc)], false})
+			items[dayKey(j.At)] = append(items[dayKey(j.At)], calItem{j.At, acc, acctPalette[accountColor(d.accts, plat, acc)], false, j.ID, jobText(j), ""})
 		}
 	}
 	for _, e := range d.hist {
-		items[dayKey(e.At)] = append(items[dayKey(e.At)], calItem{e.At, e.Account, acctPalette[accountColor(d.accts, e.Platform, e.Account)], true})
+		items[dayKey(e.At)] = append(items[dayKey(e.At)], calItem{e.At, e.Account, acctPalette[accountColor(d.accts, e.Platform, e.Account)], true, "", firstLine(e.Text), e.URL})
 	}
 	for k := range items {
 		sort.Slice(items[k], func(a, b int) bool { return items[k][a].at.Before(items[k][b].at) })
 	}
-	card(0, func() {
-		ui.Row().Style(rowS, s.Gap(10)).Children(func() {
-			ui.Text(first.Format("January 2006")).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(ink))
-			ui.Spacer()
-			nav := func(ic *ui.SVG, name string, months int) {
-				ui.Box().Style(s.Padding(6), s.Radius(8), s.BorderWidth(1), s.BorderColor(line), s.Cursor(s.CursorPointer), s.Hover(s.Background(panel2))).
-					Label(name).Focusable().OnClick(func() { calMonth.Set(first.AddDate(0, months, 0).Format("2006-01")) }).
-					Children(func() { ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(sub)) })
-			}
-			nav(icLeft, "Previous month", -1)
-			btn("Today", false, func() { calMonth.Set(time.Now().Format("2006-01")) })
-			nav(icRight, "Next month", 1)
-		})
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			for _, n := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
-				ui.Text(n).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(faint), s.Grow(1), s.Basis(0), s.Padding(4, 8))
-			}
-		})
-		start := first.AddDate(0, 0, -((int(first.Weekday()) + 6) % 7))
-		today := dayKey(time.Now())
-		for w := 0; w < 6; w++ {
-			if w > 0 && start.AddDate(0, 0, w*7).Month() != first.Month() {
-				break
-			}
-			ui.Row().Style(s.Gap(8), s.Align(s.Stretch)).Children(func() {
-				for i := 0; i < 7; i++ {
-					day := start.AddDate(0, 0, w*7+i)
-					in := day.Month() == first.Month()
-					cellBg, border := panel2, line
-					if !in {
-						cellBg = bg
-					}
-					if dayKey(day) == today {
-						border = brand
-					}
-					ui.Column().Style(s.Grow(1), s.Basis(0), s.MinHeight(96), s.Padding(8), s.Gap(4), s.Radius(10), s.Background(cellBg), s.BorderWidth(1), s.BorderColor(border)).Children(func() {
-						numCol := ink
-						if !in {
-							numCol = faint
-						}
-						ui.Text(day.Format("2")).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(numCol))
-						list := items[dayKey(day)]
-						for k, it := range list {
-							if k == 3 {
-								ui.Text("+" + itoa(len(list)-3) + " more").Style(tiny)
-								break
-							}
-							ui.Row().Style(rowS, s.Gap(5)).Children(func() {
-								if it.posted {
-									dot(it.col, 6)
-								} else {
-									ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.BorderWidth(1.5), s.BorderColor(it.col))
-								}
-								ui.Text(it.at.Local().Format("15:04")+" "+it.account).Style(s.FontSize(11), s.TextColor(sub), s.SingleLine(true))
-							})
-						}
-					})
+	var drafts []*queue.Job
+	for _, j := range d.jobs {
+		if j.Status == queue.Draft {
+			drafts = append(drafts, j)
+		}
+	}
+	ui.Row().Style(s.Gap(16), s.Align(s.Start)).Children(func() {
+		card(1, func() {
+			ui.Row().Style(rowS, s.Gap(10)).Children(func() {
+				ui.Text(first.Format("January 2006")).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(ink))
+				ui.Spacer()
+				nav := func(ic *ui.SVG, name string, months int) {
+					ui.Box().Style(s.Padding(6), s.Radius(8), s.BorderWidth(1), s.BorderColor(line), s.Cursor(s.CursorPointer), s.Hover(s.Background(panel2))).
+						Label(name).Focusable().OnClick(func() { calMonth.Set(first.AddDate(0, months, 0).Format("2006-01")) }).
+						Children(func() { ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(sub)) })
+				}
+				ui.Text(flash).Style(small)
+				nav(icLeft, "Previous month", -1)
+				btn("Today", false, func() { calMonth.Set(time.Now().Format("2006-01")) })
+				nav(icRight, "Next month", 1)
+			})
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				for _, n := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
+					ui.Text(n).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(faint), s.Grow(1), s.Basis(0), s.Padding(4, 8))
 				}
 			})
-		}
-		ui.Row().Style(rowS, s.Gap(14)).Children(func() {
-			dot(sub, 6)
-			ui.Text("posted").Style(tiny)
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.BorderWidth(1.5), s.BorderColor(sub))
-			ui.Text("queued").Style(tiny)
+			start := first.AddDate(0, 0, -((int(first.Weekday()) + 6) % 7))
+			today := dayKey(time.Now())
+			for w := 0; w < 6; w++ {
+				if w > 0 && start.AddDate(0, 0, w*7).Month() != first.Month() {
+					break
+				}
+				ui.Row().Style(s.Gap(8), s.Align(s.Stretch)).Children(func() {
+					for i := 0; i < 7; i++ {
+						day := start.AddDate(0, 0, w*7+i)
+						in := day.Month() == first.Month()
+						cellBg, border := panel2, line
+						if !in {
+							cellBg = bg
+						}
+						if dayKey(day) == today {
+							border = brand
+						}
+						over := ui.NewSignal(false)
+						key := dayKey(day)
+						ui.Column().Style(s.Grow(1), s.Basis(0), s.MinHeight(96), s.Padding(8), s.Gap(4), s.Radius(10), s.BorderWidth(1), s.Cursor(s.CursorPointer),
+							s.Dynamic(func() s.Attr {
+								switch {
+								case over.Get():
+									return s.Of(s.Background(brand.Alpha(0.16)), s.BorderColor(brand), s.BorderWidth(2))
+								case calDay.Get() == key:
+									return s.Of(s.Background(cellBg), s.BorderColor(brand.Alpha(0.6)))
+								}
+								return s.Of(s.Background(cellBg), s.BorderColor(border))
+							})).
+							Label("day " + key).
+							OnClick(func() {
+								if calDay.Peek() == key {
+									calDay.Set("")
+								} else {
+									calDay.Set(key)
+								}
+							}).
+							OnDragOver(func(_ dragJob, in bool) { over.Set(in) }).
+							OnDrop(func(dj dragJob, _ ui.Point) { over.Set(false); moveTo(rev, dj.id, day) }).
+							Children(func() {
+								numCol := ink
+								if !in {
+									numCol = faint
+								}
+								ui.Text(day.Format("2")).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(numCol))
+								list := items[key]
+								for k, it := range list {
+									if k == 3 {
+										ui.Text("+" + itoa(len(list)-3) + " more").Style(tiny)
+										break
+									}
+									calPill(it)
+								}
+							})
+					}
+				})
+			}
+			ui.Row().Style(rowS, s.Gap(14)).Children(func() {
+				dot(sub, 6)
+				ui.Text("posted").Style(tiny)
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.BorderWidth(1.5), s.BorderColor(sub))
+				ui.Text("queued").Style(tiny)
+				ui.Spacer()
+				ui.Text("Drag a queued post or a draft onto a day to move it. Click a day for the full list.").Style(tiny)
+			})
 		})
+		draftTray(drafts)
+	})
+	ui.Dynamic(func() {
+		key := calDay.Get()
+		if key == "" {
+			return
+		}
+		day, _ := time.ParseInLocation("2006-01-02", key, time.Local)
+		list := items[key]
+		card(0, func() {
+			cardHead(day.Format("Monday 2 January"), plural(len(list), "post", "posts"))
+			if len(list) == 0 {
+				empty("Nothing that day. Drag a post or a draft here.")
+			}
+			for _, it := range list {
+				ui.Row().Style(rowS, s.Gap(10), s.Padding(6, 8), s.Radius(8), s.Hover(s.Background(panel2)), s.Cursor(s.CursorPointer)).
+					OnClick(func() {
+						switch {
+						case it.id != "":
+							openJob.Set(it.id)
+						case it.url != "":
+							openURL(it.url)
+						}
+					}).Children(func() {
+					ui.Text(it.at.Local().Format("15:04")).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(ink), s.Width(44))
+					dot(it.col, 7)
+					ui.Text(it.account).Style(small, s.Width(130), s.SingleLine(true))
+					ui.Text(it.text).Style(body, s.Grow(1), s.Basis(0), s.SingleLine(true))
+					if it.posted {
+						chip("posted", good, goodBg)
+					} else {
+						chip("waiting", brand, brand.Alpha(0.12))
+					}
+				})
+			}
+		})
+	})
+}
+
+// calPill is one post in a day cell; queued ones open on click and drag to another day.
+func calPill(it calItem) {
+	row := ui.Row().Style(rowS, s.Gap(5), s.Radius(5), s.Padding(1, 3), s.Hover(s.Background(panel)))
+	if it.id != "" {
+		id := it.id
+		row.Drag(dragJob{id}).DragStartDistance(6).
+			DragLook(s.Opacity(1), s.Background(panel), s.Shadow(s.BoxShadow{Y: 3, Blur: 10, Color: s.RGBA(0, 0, 0, 0.35)})).
+			OnClick(func() { openJob.Set(id) }).Tooltip(it.text).Label("post " + id)
+	}
+	row.Children(func() {
+		if it.posted {
+			dot(it.col, 6)
+		} else {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.BorderWidth(1.5), s.BorderColor(it.col))
+		}
+		ui.Text(it.at.Local().Format("15:04")+" "+it.account).Style(s.FontSize(11), s.TextColor(sub), s.SingleLine(true))
+	})
+}
+
+// draftTray lists drafts beside the month, to drag onto a day.
+func draftTray(drafts []*queue.Job) {
+	d := get()
+	ui.Column().Style(cardS, s.Width(250), s.Gap(8)).Children(func() {
+		ui.Text("Drafts").Style(h2)
+		if len(drafts) == 0 {
+			ui.Text("No drafts. Move a post to drafts from the queue, or postr post FILE --draft.").Style(small)
+			return
+		}
+		ui.Text("Drag one onto a day to schedule it, at the time it has.").Style(tiny)
+		for _, j := range drafts {
+			plat, acc := jobPlatform(j), jobAccount(j)
+			col := acctPalette[accountColor(d.accts, plat, acc)]
+			id := j.ID
+			ui.Column().Style(s.Gap(3), s.Padding(8, 10), s.Radius(9), s.BorderWidth(1), s.BorderColor(line), s.Background(panel2), s.Cursor(s.CursorPointer)).
+				Drag(dragJob{id}).DragStartDistance(6).
+				DragLook(s.Opacity(1), s.Shadow(s.BoxShadow{Y: 3, Blur: 10, Color: s.RGBA(0, 0, 0, 0.35)})).
+				OnClick(func() { openJob.Set(id) }).Label("draft " + id).Children(func() {
+				ui.Text(jobText(j)).Style(body, s.MaxLines(2))
+				ui.Row().Style(rowS, s.Gap(6)).Children(func() {
+					dot(col, 6)
+					ui.Text(acc).Style(small)
+					ui.Spacer()
+					ui.Text(j.At.Local().Format("15:04")).Style(tiny)
+				})
+			})
+		}
 	})
 }
 
