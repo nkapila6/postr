@@ -131,6 +131,8 @@ Charts are drawn with [tuios plot](https://tuios.dev/docs/libraries/plot) in you
 
 `postr gui` opens a native window (no browser, no web page) drawn with MyGo. It's a separate binary, `postr-gui`, so the CLI stays small; `postr gui` finds it next to `postr` or on your PATH.
 
+The first `postr gui` also makes it a normal app: `~/Applications/postr.app` on macOS (Launchpad, Spotlight, keep it in the Dock), a launcher entry with the icon on Linux. `postr update` keeps it in step. postr builds the app on your machine, so macOS opens it without the unverified-developer warning. `postr gui --install` makes or refreshes it without opening the window.
+
 It shows the same things as the terminal app, from the same files and logins, so there's nothing to log in to again:
 
 - **Home**: queue, logins, posts this week, every account's numbers with a sparkline, YouTube views by day, posts by account, up next, top posts, posting days

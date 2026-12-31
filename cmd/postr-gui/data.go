@@ -94,13 +94,29 @@ func loadSched(s *snap) { s.sched, s.schedKnown = service.Running() }
 // postrBin is the postr next to this binary, or the one on PATH.
 func postrBin() string {
 	if exe, err := os.Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), "postr")
+		dir := filepath.Dir(exe)
+		p := filepath.Join(dir, "postr")
 		if _, err := os.Stat(p); err == nil {
 			return p
+		}
+		// inside postr.app: postr gui --install writes where the CLI lives
+		if b, err := os.ReadFile(filepath.Join(dir, "..", "Resources", "postr-path")); err == nil {
+			if p := strings.TrimSpace(string(b)); p != "" {
+				if _, err := os.Stat(p); err == nil {
+					return p
+				}
+			}
 		}
 	}
 	if p, err := exec.LookPath("postr"); err == nil {
 		return p
+	}
+	// apps opened from Finder get a bare PATH
+	home, _ := os.UserHomeDir()
+	for _, p := range []string{"/opt/homebrew/bin/postr", "/usr/local/bin/postr", filepath.Join(home, ".local", "bin", "postr")} {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
 	}
 	return "postr"
 }

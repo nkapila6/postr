@@ -65,6 +65,12 @@ func cmdUpdate(ctx context.Context, args []string) error {
 		return nil
 	}
 	fmt.Printf("postr %s -> %s\n", before, after)
+	// the new binary refreshes the app entry with the new window inside
+	app := exec.CommandContext(ctx, stable, "gui", "--install")
+	app.Stdout, app.Stderr = os.Stdout, os.Stderr
+	if err := app.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: app not refreshed: %v\n", err)
+	}
 	svc, err := newService()
 	if err != nil {
 		return nil
