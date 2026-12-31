@@ -112,6 +112,9 @@ type itemDetail struct {
 }
 
 type app struct {
+	// queue filters: an account key ("instagram:podcast") and a state from qStates
+	qAcct, qState string
+
 	ctx  context.Context
 	st   styles
 	w, h int

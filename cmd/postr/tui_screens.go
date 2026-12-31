@@ -449,9 +449,18 @@ func (m *app) viewQueue(mw, mh int) string {
 	if ok, known := m.scheduler(); known && !ok {
 		head += "\n" + m.st.warn.Render("The scheduler is off, so Instagram and LinkedIn here won't go out. Turn it on in Accounts (6, then i), or g to post what's due now.")
 	}
+	acct, st := m.qAcct, m.qState
+	if acct == "" {
+		acct = "all"
+	}
+	if st == "" {
+		st = "all"
+	}
+	head += "\n" + m.st.muted.Render("account ") + m.st.accent.Render(acct) + m.st.muted.Render("  a to change   showing ") +
+		m.st.accent.Render(st) + m.st.muted.Render("  s to change   e draft or back on schedule")
 	qr := m.queueRows()
 	if len(qr) == 0 {
-		return head + "\n\n" + m.st.muted.Render("empty")
+		return head + "\n\n" + m.st.muted.Render("nothing here with these filters")
 	}
 	waiting := func(r qrow) bool { return r.vid != nil || r.job.Status == queue.Pending }
 	// the day shows once, on its first post, so the table reads in groups
@@ -484,7 +493,7 @@ func (m *app) viewQueue(mw, mh int) string {
 		rows[i] = []string{mark, day, j.At.Local().Format("15:04"), rel(j.At), state, strings.Join(j.Spec.Targets, ","), status.JobLabel(j)}
 	}
 	tw := mw - m.previewW(mw)
-	table := m.rowsView([]string{"", "DAY", "TIME", "", "STATE", "TO", "POST"}, rows, tw, mh-5,
+	table := m.rowsView([]string{"", "DAY", "TIME", "", "STATE", "TO", "POST"}, rows, tw, mh-6,
 		func(r, c int) color.Color {
 			switch c {
 			case 0, 1:
@@ -571,6 +580,14 @@ func (m *app) keyQueue(key string) tea.Cmd {
 		return m.runDue()
 	case "f":
 		return m.specForm()
+	case "e":
+		if j != nil && j.Status != queue.Done {
+			return m.toggleDraft(j)
+		}
+	case "a":
+		m.cycleQAcct()
+	case "s":
+		m.cycleQState()
 	}
 	return nil
 }

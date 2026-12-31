@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -92,10 +93,11 @@ func (m *app) changeTime(j *queue.Job) tea.Cmd {
 	return m.showForm("Change time", scrMain, func() tea.Cmd {
 		t, _ := folder.ParseWhen(at, time.Now())
 		return m.queueEdit("moved to "+t.Format("Mon Jan 02 15:04")+": "+status.JobLabel(j), func(s *queue.Store) error {
-			return s.Edit(j.ID, func(j *queue.Job) error {
-				j.At, j.NextTry = t, time.Time{}
-				return nil
-			})
+			moved, err := scheduleJobs(s, t, func(x *queue.Job) bool { return x.ID == j.ID })
+			if err == nil {
+				retimeMoved(moved)
+			}
+			return err
 		})
 	}, huh.NewGroup(huh.NewInput().Title("Post at").Description(status.JobLabel(j)+"\n"+whenHelp).Value(&at).Validate(validWhen)))
 }
@@ -188,11 +190,14 @@ type qrow struct {
 // queueRows merges YouTube's scheduled videos into the waiting part of the
 // queue, by time. Finished jobs stay at the end.
 func (m *app) queueRows() []qrow {
-	var wait, rest, yt []qrow
+	var wait, drafts, rest, yt []qrow
 	for _, j := range m.jobs {
-		if j.Status == queue.Pending {
+		switch j.Status {
+		case queue.Pending:
 			wait = append(wait, qrow{job: j, at: j.At})
-		} else {
+		case queue.Draft:
+			drafts = append(drafts, qrow{job: j, at: j.At})
+		default:
 			rest = append(rest, qrow{job: j, at: j.At})
 		}
 	}
@@ -206,7 +211,116 @@ func (m *app) queueRows() []qrow {
 	}
 	all := append(wait, yt...)
 	sort.SliceStable(all, func(a, b int) bool { return all[a].at.Before(all[b].at) })
-	return append(all, rest...)
+	sort.SliceStable(drafts, func(a, b int) bool { return drafts[a].at.Before(drafts[b].at) })
+	all = append(append(all, drafts...), rest...)
+	if m.qAcct == "" && m.qState == "" {
+		return all
+	}
+	out := all[:0:0]
+	for _, r := range all {
+		if m.qAcct != "" && !slices.Contains(r.accounts(), m.qAcct) {
+			continue
+		}
+		if m.qState != "" && r.state() != m.qState {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func (r qrow) accounts() []string {
+	if r.vid != nil {
+		return []string{"youtube:" + r.acc}
+	}
+	return r.job.Accounts()
+}
+
+// state is the queue filter a row falls under.
+func (r qrow) state() string {
+	if r.vid != nil {
+		return "waiting"
+	}
+	switch r.job.Status {
+	case queue.Pending:
+		return "waiting"
+	case queue.Draft:
+		return "drafts"
+	case queue.Done:
+		return "posted"
+	}
+	return "needs you"
+}
+
+var qStates = []string{"", "waiting", "drafts", "needs you", "posted"}
+
+// cycleQAcct steps the queue's account filter through every account in the queue.
+func (m *app) cycleQAcct() {
+	seen := map[string]bool{}
+	accts := []string{""}
+	for _, j := range m.jobs {
+		for _, a := range j.Accounts() {
+			if !seen[a] {
+				seen[a] = true
+				accts = append(accts, a)
+			}
+		}
+	}
+	for acc := range m.ytVids {
+		if a := "youtube:" + acc; !seen[a] {
+			seen[a] = true
+			accts = append(accts, a)
+		}
+	}
+	sort.Strings(accts[1:])
+	i := slices.Index(accts, m.qAcct)
+	m.qAcct = accts[(i+1)%len(accts)]
+	m.sel[tabQueue] = 0
+}
+
+func (m *app) cycleQState() {
+	i := slices.Index(qStates, m.qState)
+	m.qState = qStates[(i+1)%len(qStates)]
+	m.sel[tabQueue] = 0
+}
+
+// toggleDraft moves the marked posts (or the one under the cursor) between
+// drafts and the schedule. A draft goes back at its old time, or in an hour
+// if that's gone by.
+func (m *app) toggleDraft(j *queue.Job) tea.Cmd {
+	js := m.targets()
+	if len(js) == 0 && j != nil {
+		js = []*queue.Job{j}
+	}
+	if len(js) == 0 {
+		return nil
+	}
+	ids := map[string]bool{}
+	for _, x := range js {
+		ids[x.ID] = true
+	}
+	pick := func(x *queue.Job) bool { return ids[x.ID] }
+	m.marked = nil
+	if js[0].Status == queue.Draft {
+		at := js[0].At
+		if at.Before(time.Now().Add(time.Minute)) {
+			at = time.Now().Add(time.Hour).Truncate(time.Hour)
+		}
+		return m.queueEdit(fmt.Sprintf("%s back on the schedule, %s", plural(len(js), "post"), at.Local().Format("Mon Jan 02 15:04")), func(s *queue.Store) error {
+			moved, err := scheduleJobs(s, at, func(x *queue.Job) bool { return pick(x) && x.Status == queue.Draft })
+			if err == nil {
+				retimeMoved(moved)
+			}
+			return err
+		})
+	}
+	return m.queueEdit(fmt.Sprintf("%s moved to drafts; the scheduler skips them", plural(len(js), "post")), func(s *queue.Store) error {
+		moved, err := draftJobs(s, pick)
+		if err == nil {
+			retimeMoved(moved)
+		}
+		return err
+	})
 }
 
 // selJob is the job under the cursor on the Queue tab, nil on a YouTube row.
