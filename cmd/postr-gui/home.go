@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -51,6 +52,7 @@ type pst struct {
 	platform, account, title string
 	at                       time.Time
 	views                    int64
+	url                      string
 }
 
 func recentPosts(d snap, days int) []pst {
@@ -60,7 +62,7 @@ func recentPosts(d snap, days int) []pst {
 		for _, v := range vids {
 			t, err := time.Parse(time.RFC3339, v.Published)
 			if err == nil && !v.Scheduled() && t.After(cut) {
-				out = append(out, pst{"youtube", acc, v.Title, t, v.Views})
+				out = append(out, pst{"youtube", acc, v.Title, t, v.Views, v.URL()})
 			}
 		}
 	}
@@ -68,7 +70,7 @@ func recentPosts(d snap, days int) []pst {
 		for _, m := range hit.Media {
 			t, err := time.Parse(igTime, m.Timestamp)
 			if err == nil && t.After(cut) {
-				out = append(out, pst{"instagram", acc, m.Caption, t, d.stats.Ins[m.ID].Views})
+				out = append(out, pst{"instagram", acc, m.Caption, t, d.stats.Ins[m.ID].Views, m.Permalink})
 			}
 		}
 	}
@@ -182,7 +184,15 @@ func summaryRow(d snap) {
 				dot(acctPalette[4], 6)
 				ui.Text(short(int64(igSum)) + " IG likes").Style(small)
 			})
-			ui.Box().Style(s.Height(52), s.Width(s.Fill)).Draw(pairBars(yt, ig, acctPalette[2], acctPalette[4]))
+			hover{h: 52, n: max(len(yt), len(ig)), draw: pairBars(yt, ig, acctPalette[2], acctPalette[4]), label: "chart last 14 days",
+				tip: func(i int) (string, []tipRow) {
+					n := max(len(yt), len(ig))
+					day := time.Now().AddDate(0, 0, i-(n-1)).Format("Mon 2 Jan")
+					return day, []tipRow{
+						{acctPalette[2], "YouTube views", short(int64(at(yt, i)))},
+						{acctPalette[4], "Instagram likes", short(int64(at(ig, i)))},
+					}
+				}}.show()
 		})
 	})
 }
@@ -274,7 +284,15 @@ func accountCard(d snap, a accounts.Account, col s.Color) {
 				})
 			}
 		})
-		ui.Box().Style(s.Height(34), s.Width(s.Fill)).Draw(spark(line, col))
+		what := "views"
+		if a.Platform == "instagram" {
+			what = "likes"
+		}
+		hover{h: 34, at: sparkAt(len(line)), draw: spark(line, col), label: "chart " + a.Name,
+			tip: func(i int) (string, []tipRow) {
+				day := time.Now().AddDate(0, 0, i-(len(line)-1)).Format("Mon 2 Jan")
+				return day, []tipRow{{col, what, short(int64(line[i]))}}
+			}}.show()
 		if e := d.netErr[a.Key()]; e != "" {
 			ui.Text(e).Style(s.FontSize(11.5), s.TextColor(bad), s.MaxLines(2))
 			return
@@ -284,41 +302,93 @@ func accountCard(d snap, a accounts.Account, col s.Color) {
 	})
 }
 
+// hiddenYT holds the YouTube accounts switched off in the views chart.
+var hiddenYT = ui.NewSignal("")
+
 func viewsCard(d snap) {
 	card(2.2, func() {
-		cardHead("YouTube views, last 30 days", "by day")
-		var ss []series
-		ui.Row().Style(rowS, s.Gap(14)).Children(func() {
-			for i, a := range d.accts {
-				if a.Platform != "youtube" {
-					continue
+		ui.Dynamic(func() {
+			off := hiddenYT.Get()
+			cardHead("YouTube views, last 30 days", "click a name to hide it")
+			var ss []series
+			ui.Row().Style(rowS, s.Gap(6)).Children(func() {
+				for i, a := range d.accts {
+					if a.Platform != "youtube" {
+						continue
+					}
+					col := acctPalette[i%len(acctPalette)]
+					key := "|" + a.Name + "|"
+					hidden := strings.Contains(off, key)
+					if !hidden {
+						ss = append(ss, series{a.Name, ytViews(d, a.Name, 30), col})
+					}
+					fg, dc := ink, col
+					if hidden {
+						fg, dc = faint, faint
+					}
+					ui.Row().Style(rowS, s.Gap(6), s.Padding(3, 8), s.Radius(7), s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(panel2))).
+						Label("Show or hide " + a.Name).Focusable().
+						OnClick(func() {
+							if hidden {
+								hiddenYT.Set(strings.Replace(off, key, "", 1))
+							} else {
+								hiddenYT.Set(off + key)
+							}
+						}).
+						Children(func() {
+							dot(dc, 7)
+							ui.Text(a.Name).Style(small, s.TextColor(fg))
+						})
 				}
-				col := acctPalette[i%len(acctPalette)]
-				ss = append(ss, series{ytViews(d, a.Name, 30), col})
-				ui.Row().Style(rowS, s.Gap(6)).Children(func() { dot(col, 7); ui.Text(a.Name).Style(small) })
+			})
+			if len(d.stats.Days) == 0 {
+				msg := "Loading..."
+				switch {
+				case d.stats.NoWatch:
+					msg = "Daily views need a YouTube login with the analytics permission: postr auth youtube"
+				case !d.netLoading:
+					msg = "No daily views yet"
+				}
+				ui.Box().Style(s.Height(130), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(msg).Style(small) })
+			} else {
+				hover{h: 130, n: 30, draw: stacked(ss, 30), label: "chart youtube views",
+					tip: func(i int) (string, []tipRow) {
+						day := time.Now().AddDate(0, 0, i-29).Format("Mon 2 Jan")
+						var rows []tipRow
+						tot := 0.0
+						for k := len(ss) - 1; k >= 0; k-- {
+							v := at(ss[k].vals, i)
+							tot += v
+							rows = append(rows, tipRow{ss[k].col, ss[k].name, short(int64(v))})
+						}
+						if len(ss) > 1 {
+							rows = append(rows, tipRow{label: "Total", value: short(int64(tot))})
+						}
+						if tot == 0 && i >= 27 {
+							day += "  (YouTube lags ~2 days)"
+						}
+						return day, rows
+					}}.show()
 			}
-		})
-		if len(d.stats.Days) == 0 {
-			msg := "Loading..."
-			switch {
-			case d.stats.NoWatch:
-				msg = "Daily views need a YouTube login with the analytics permission: postr auth youtube"
-			case !d.netLoading:
-				msg = "No daily views yet"
-			}
-			ui.Box().Style(s.Height(130), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(msg).Style(small) })
-		} else {
-			ui.Box().Style(s.Height(130), s.Width(s.Fill)).Draw(stacked(ss, 30))
-		}
-		ui.Row().Style(rowS).Children(func() {
-			now := time.Now()
-			ui.Text(now.AddDate(0, 0, -29).Format("Jan 2")).Style(tiny)
-			ui.Spacer()
-			ui.Text(now.AddDate(0, 0, -15).Format("Jan 2")).Style(tiny)
-			ui.Spacer()
-			ui.Text(now.Format("Jan 2")).Style(tiny)
+			ui.Row().Style(rowS).Children(func() {
+				now := time.Now()
+				ui.Text(now.AddDate(0, 0, -29).Format("Jan 2")).Style(tiny)
+				ui.Spacer()
+				ui.Text(now.AddDate(0, 0, -15).Format("Jan 2")).Style(tiny)
+				ui.Spacer()
+				ui.Text(now.Format("Jan 2")).Style(tiny)
+			})
 		})
 	})
+}
+
+// at reads vals[i], 0 past the end.
+func at(vals []float64, i int) float64 {
+	if i < 0 || i >= len(vals) {
+		return 0
+	}
+	return vals[i]
 }
 
 func shareCard(d snap) {
@@ -347,7 +417,17 @@ func shareCard(d snap) {
 			for _, r := range rows {
 				parts = append(parts, slice{float64(r.n), r.col})
 			}
-			ui.Box().Style(s.Width(128), s.Height(128)).Draw(donut(parts))
+			hover{h: 140, w: 140, at: donutAt(parts), draw: donut(parts), label: "chart posts by account",
+				overlay: func(i int) {
+					big, what := fmt.Sprint(total), "posts"
+					if i >= 0 && i < len(rows) {
+						big, what = fmt.Sprintf("%d%%", rows[i].n*100/total), rows[i].name
+					}
+					ui.Column().Style(s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(1)).Children(func() {
+						ui.Text(big).Style(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(ink))
+						ui.Text(what).Style(s.FontSize(10.5), s.TextColor(sub), s.SingleLine(true), s.MaxWidth(104))
+					})
+				}}.show()
 			ui.Column().Style(s.Gap(7), s.Grow(1)).Children(func() {
 				if total == 0 {
 					ui.Text("No posts in 30 days").Style(small)
@@ -427,7 +507,9 @@ func topCard(d snap) {
 				break
 			}
 			col := acctPalette[accountColor(d.accts, "youtube", p.account)]
-			ui.Column().Style(s.Gap(5), s.Padding(2, 0)).Children(func() {
+			ui.Column().Style(s.Gap(5), s.Padding(5, 8), s.Margin(0, -8), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(panel2))).
+				Label("Open " + p.title).Focusable().OnClick(func() { openURL(p.url) }).
+				Tooltip(p.at.Local().Format("Mon 2 Jan") + " · " + p.account + " · click to open").Children(func() {
 				ui.Row().Style(rowS).Children(func() {
 					ui.Text(p.title).Style(s.FontSize(12), s.TextColor(ink), s.SingleLine(true), s.Grow(1), s.Basis(0))
 					ui.Text(short(p.views)).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(ink))
@@ -450,7 +532,21 @@ func daysCard(d snap) {
 		for i := range counts {
 			counts[i] = days[dayKey(start.AddDate(0, 0, i))]
 		}
-		ui.Box().Style(s.Height(118), s.Width(s.Fill)).Draw(heat(counts, 26))
+		hover{h: 118, at: heatAt(26), draw: heat(counts, 26), label: "chart posting days",
+			tip: func(i int) (string, []tipRow) {
+				t := start.AddDate(0, 0, i)
+				if t.After(now) {
+					return "", nil
+				}
+				if counts[i] == 0 {
+					return t.Format("Mon 2 Jan"), []tipRow{{label: "nothing posted"}}
+				}
+				return t.Format("Mon 2 Jan"), []tipRow{{brand, "posted", plural(counts[i], "post", "posts")}}
+			},
+			click: func(i int) {
+				calMonth.Set(start.AddDate(0, 0, i).Format("2006-01"))
+				goPage("calendar")
+			}}.show()
 		run, best, cur := 0, 0, 0
 		for i := 0; i <= 26*7-7+off; i++ {
 			if counts[i] > 0 {

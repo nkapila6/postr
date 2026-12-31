@@ -84,5 +84,44 @@ func screenshots(dir string) error {
 			}
 		}
 	}
+	return hoverShots(dir)
+}
+
+// hoverShots draws Home with the pointer over each chart, to check the tips.
+func hoverShots(dir string) error {
+	type spot struct {
+		name, label string
+		fx, fy      float32 // where in the element, as fractions
+	}
+	spots := []spot{
+		{"views", "chart youtube views", 0.52, 0.5},
+		{"spark", "chart PostGradProcess", 0.8, 0.5},
+		{"donut", "chart posts by account", 0.5, 0.08},
+		{"heat", "chart posting days", 0.97, 0.3},
+		{"last14", "chart last 14 days", 0.7, 0.5},
+	}
+	for _, sp := range spots {
+		page := ui.NewSignal("home")
+		tt := ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1000, ui.TesterOptions{Dark: true})
+		tt.SetScale(2)
+		tt.Frame()
+		r, ok := tt.Find(sp.label)
+		if !ok {
+			tt.Close()
+			return fmt.Errorf("no chart labeled %q", sp.label)
+		}
+		tt.MoveTo(ui.Point{X: r.X + r.W*sp.fx, Y: r.Y + r.H*sp.fy})
+		tt.Frame()
+		f, err := os.Create(filepath.Join(dir, "hover-"+sp.name+".png"))
+		if err != nil {
+			return err
+		}
+		err = png.Encode(f, tt.Image())
+		f.Close()
+		tt.Close()
+		if err != nil {
+			return err
+		}
+	}
 	return nil
 }

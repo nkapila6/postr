@@ -24,7 +24,17 @@ var pages = []struct {
 
 // app is the whole window. rev bumps whenever the snapshot changes; page
 // bodies are rebuilt then, which is cheap at postr's sizes.
+// curPage lets a chart click switch pages.
+var curPage *ui.Signal[string]
+
+func goPage(id string) {
+	if curPage != nil {
+		curPage.Set(id)
+	}
+}
+
 func app(page *ui.Signal[string], rev *ui.Signal[int], live bool) func() {
+	curPage = page
 	return func() {
 		if live {
 			startLoops(ui.Current(), rev)
