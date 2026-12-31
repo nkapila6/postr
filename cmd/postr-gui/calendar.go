@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -29,13 +30,21 @@ func firstLine(t string) string {
 var calDay = ui.NewSignal("") // the day picked for the panel under the month
 
 // moveTo reschedules a post to day, keeping its time of day.
-func moveTo(rev *ui.Signal[int], id string, day time.Time) {
+func moveTo(rev *ui.Signal[int], id string, day time.Time) { moveToHour(rev, id, day, -1) }
+
+// moveToHour is moveTo onto an hour too (-1 keeps the post's hour). The
+// minutes always stay.
+func moveToHour(rev *ui.Signal[int], id string, day time.Time, hour int) {
 	j := findJob(id)
 	if j == nil {
 		return
 	}
 	t := j.At.Local()
-	at := time.Date(day.Year(), day.Month(), day.Day(), t.Hour(), t.Minute(), 0, 0, time.Local)
+	h := t.Hour()
+	if hour >= 0 {
+		h = hour
+	}
+	at := time.Date(day.Year(), day.Month(), day.Day(), h, t.Minute(), 0, 0, time.Local)
 	if at.Before(time.Now()) {
 		flash.Set("that time has passed; pick a later day")
 		return
@@ -75,19 +84,39 @@ func calendarPage(rev *ui.Signal[int]) {
 	}
 	ui.Row().Style(s.Gap(16), s.Align(s.Start)).Children(func() {
 		card(1, func() {
+			week := calView.Peek() == 1
+			wk, _ := time.ParseInLocation("2006-01-02", calWeek.Peek(), time.Local)
 			ui.Row().Style(rowS, s.Gap(10)).Children(func() {
-				ui.Text(first.Format("January 2006")).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(ink))
+				title := first.Format("January 2006")
+				if week {
+					title = "Week of " + wk.Format("2 January 2006")
+				}
+				ui.Text(title).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(ink))
+				ui.Segmented(calView, "Month", "Week").Style(s.Width(s.MaxContent))
 				ui.Spacer()
-				nav := func(ic *ui.SVG, name string, months int) {
+				nav := func(ic *ui.SVG, name string, step int) {
 					ui.Box().Style(s.Padding(6), s.Radius(8), s.BorderWidth(1), s.BorderColor(line), s.Cursor(s.CursorPointer), s.Hover(s.Background(panel2))).
-						Label(name).Focusable().OnClick(func() { calMonth.Set(first.AddDate(0, months, 0).Format("2006-01")) }).
+						Label(name).Focusable().OnClick(func() {
+						if week {
+							calWeek.Set(wk.AddDate(0, 0, 7*step).Format("2006-01-02"))
+						} else {
+							calMonth.Set(first.AddDate(0, step, 0).Format("2006-01"))
+						}
+					}).
 						Children(func() { ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(sub)) })
 				}
 				flashLine(curRev)
-				nav(icLeft, "Previous month", -1)
-				btn("Today", false, func() { calMonth.Set(time.Now().Format("2006-01")) })
-				nav(icRight, "Next month", 1)
+				nav(icLeft, "Previous", -1)
+				btn("Today", false, func() {
+					calMonth.Set(time.Now().Format("2006-01"))
+					calWeek.Set(monday(time.Now()).Format("2006-01-02"))
+				})
+				nav(icRight, "Next", 1)
 			})
+			if week {
+				weekGrid(wk, items, rev)
+				return
+			}
 			ui.Row().Style(s.Gap(8)).Children(func() {
 				for _, n := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
 					ui.Text(n).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(faint), s.Grow(1), s.Basis(0), s.Padding(4, 8))
@@ -261,4 +290,63 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b)
+}
+
+// weekGrid is a week by hour. Dropping a post on a slot moves it to that
+// day and hour, keeping its minutes.
+func weekGrid(wk time.Time, items map[string][]calItem, rev *ui.Signal[int]) {
+	lo, hi := 8, 20
+	for i := 0; i < 7; i++ {
+		for _, it := range items[dayKey(wk.AddDate(0, 0, i))] {
+			lo, hi = min(lo, it.at.Local().Hour()), max(hi, it.at.Local().Hour())
+		}
+	}
+	today := dayKey(time.Now())
+	ui.Row().Style(s.Gap(6)).Children(func() {
+		ui.Box().Style(s.Width(44))
+		for i := 0; i < 7; i++ {
+			day := wk.AddDate(0, 0, i)
+			col := faint
+			if dayKey(day) == today {
+				col = brand
+			}
+			ui.Text(day.Format("Mon 2")).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(col), s.Grow(1), s.Basis(0), s.Padding(4, 8))
+		}
+	})
+	for h := lo; h <= hi; h++ {
+		ui.Row().Style(s.Gap(6), s.Align(s.Stretch)).Children(func() {
+			ui.Text(fmt.Sprintf("%02d:00", h)).Style(tiny, s.Width(44), s.Padding(6, 0))
+			for i := 0; i < 7; i++ {
+				day := wk.AddDate(0, 0, i)
+				var here []calItem
+				for _, it := range items[dayKey(day)] {
+					if it.at.Local().Hour() == h {
+						here = append(here, it)
+					}
+				}
+				over := ui.NewSignal(false)
+				slot := time.Date(day.Year(), day.Month(), day.Day(), h, 59, 0, 0, time.Local)
+				past := slot.Before(time.Now())
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinHeight(30), s.Padding(3), s.Gap(2), s.Radius(6), s.BorderWidth(1),
+					s.Dynamic(func() s.Attr {
+						switch {
+						case over.Get():
+							return s.Of(s.Background(brand.Alpha(0.16)), s.BorderColor(brand))
+						case past:
+							return s.Of(s.Background(bg), s.BorderColor(line.Alpha(0.5)))
+						}
+						return s.Of(s.Background(panel2), s.BorderColor(line))
+					})).
+					Label(fmt.Sprintf("slot %s %02d", dayKey(day), h)).
+					OnDragOver(func(_ dragJob, in bool) { over.Set(in) }).
+					OnDrop(func(dj dragJob, _ ui.Point) { over.Set(false); moveToHour(rev, dj.id, day, h) }).
+					Children(func() {
+						for _, it := range here {
+							calPill(it)
+						}
+					})
+			}
+		})
+	}
+	ui.Text("Drag a post or a draft onto a slot to move it to that day and hour; it keeps its minutes.").Style(tiny)
 }

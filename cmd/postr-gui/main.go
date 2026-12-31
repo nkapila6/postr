@@ -151,6 +151,18 @@ func actionShots(dir string, dark bool) error {
 	err = savePNG(tt, filepath.Join(dir, "calendar-day"+suf+".png"))
 	tt.Close()
 	calDay.Set("")
+	if err == nil {
+		// the week view on the same week
+		calView.Set(1)
+		calWeek.Set(monday(first.At).Format("2006-01-02"))
+		page = ui.NewSignal("calendar")
+		tt = ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1100, ui.TesterOptions{Dark: dark})
+		tt.SetScale(2)
+		tt.Frame()
+		err = savePNG(tt, filepath.Join(dir, "calendar-week"+suf+".png"))
+		tt.Close()
+		calView.Set(0)
+	}
 	calMonth.Set(time.Now().Format("2006-01"))
 	if err != nil {
 		return err

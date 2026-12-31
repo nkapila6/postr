@@ -92,7 +92,10 @@ func pageBody(page *ui.Signal[string], rev *ui.Signal[int]) {
 		case "queue":
 			queuePage(rev)
 		case "calendar":
-			calendarPage(rev)
+			// month, week and view changes redraw just the calendar
+			ui.DynamicOn(func() string { return calMonth.Get() + calWeek.Get() + fmt.Sprint(calView.Get()) }, func(string) {
+				calendarPage(rev)
+			})
 		case "accounts":
 			accountsPage(rev)
 		case "settings":
@@ -103,7 +106,16 @@ func pageBody(page *ui.Signal[string], rev *ui.Signal[int]) {
 
 var curRev *ui.Signal[int]
 
-var calMonth = ui.NewSignal(time.Now().Format("2006-01"))
+var (
+	calMonth = ui.NewSignal(time.Now().Format("2006-01"))
+	calView  = ui.NewSignal(0) // 0 month, 1 week
+	calWeek  = ui.NewSignal(monday(time.Now()).Format("2006-01-02"))
+)
+
+func monday(t time.Time) time.Time {
+	t = t.Local()
+	return time.Date(t.Year(), t.Month(), t.Day()-(int(t.Weekday())+6)%7, 0, 0, 0, 0, time.Local)
+}
 
 func sidebar(page *ui.Signal[string], rev *ui.Signal[int], live bool) {
 	top := float32(18)
