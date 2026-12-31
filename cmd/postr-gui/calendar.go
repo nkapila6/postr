@@ -201,7 +201,7 @@ func calendarPage(rev *ui.Signal[int]) {
 // calPill is one post in a day cell; queued ones open on click and drag to another day.
 func calPill(it calItem) {
 	row := ui.Row().Style(rowS, s.Gap(5), s.Radius(5), s.Padding(1, 3), s.Hover(s.Background(panel)))
-	if it.id != "" {
+	if d := get(); it.id != "" && !(d.postingOK && d.posting.Job == it.id) {
 		id := it.id
 		row.Drag(dragJob{id}).DragStartDistance(6).
 			DragLook(s.Opacity(1), s.Background(panel), s.Shadow(s.BoxShadow{Y: 3, Blur: 10, Color: s.RGBA(0, 0, 0, 0.35)})).

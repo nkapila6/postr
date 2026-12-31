@@ -52,9 +52,10 @@ func parseShift(s string) (time.Duration, error) {
 // shiftJobs moves waiting jobs by d. pick decides which.
 func shiftJobs(store *queue.Store, d time.Duration, pick func(*queue.Job) bool) (int, error) {
 	var moved []*queue.Job
+	busy := goingOut()
 	err := store.Update(func(jobs []*queue.Job) ([]*queue.Job, error) {
 		for _, j := range jobs {
-			if j.Status == queue.Pending && pick(j) {
+			if j.Status == queue.Pending && j.ID != busy && pick(j) {
 				j.At, j.NextTry, j.Updated = j.At.Add(d), time.Time{}, time.Now()
 				moved = append(moved, j)
 			}

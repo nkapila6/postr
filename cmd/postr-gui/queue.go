@@ -286,9 +286,10 @@ func pick(id string) {
 func qRow(d snap, j *queue.Job, rev *ui.Signal[int]) {
 	plat, acc := jobPlatform(j), jobAccount(j)
 	col := acctPalette[accountColor(d.accts, plat, acc)]
+	sending := d.postingOK && d.posting.Job == j.ID
 	ui.Row().Style(rowS, s.Gap(12), s.Padding(7, 8), s.Radius(10), s.Hover(s.Background(panel2)), s.Cursor(s.CursorPointer)).
 		OnClick(func() { openJob.Set(j.ID) }).Tooltip("open, edit or reschedule").Drag(dragJob{j.ID}).Children(func() {
-		if j.Status != queue.Done {
+		if j.Status != queue.Done && !sending {
 			pick(j.ID)
 		} else {
 			ui.Box().Style(s.Width(18))
@@ -347,7 +348,7 @@ func qRow(d snap, j *queue.Job, rev *ui.Signal[int]) {
 		case j.Status == queue.Pending:
 			ui.Text(rel(j.At)).Style(small)
 		}
-		if j.Status != queue.Done {
+		if j.Status != queue.Done && !sending {
 			ui.Dynamic(func() {
 				if qConfirm.Get() == j.ID {
 					btn("Remove it", true, func() {

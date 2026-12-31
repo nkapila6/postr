@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/status"
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
@@ -70,6 +71,15 @@ func retimeMoved(jobs []*queue.Job) []string {
 	return warns
 }
 
+// goingOut is the job the scheduler is sending right now, or "". Changing
+// it mid-send does nothing useful: the scheduler marks it posted after.
+func goingOut() string {
+	if p, ok := status.Publishing(time.Now()); ok {
+		return p.Job
+	}
+	return ""
+}
+
 func matchIDs(ids []string) func(*queue.Job) bool {
 	return func(j *queue.Job) bool {
 		for _, id := range ids {
@@ -84,9 +94,10 @@ func matchIDs(ids []string) func(*queue.Job) bool {
 // draftJobs takes the picked waiting or failed posts off the schedule.
 func draftJobs(store *queue.Store, pick func(*queue.Job) bool) ([]*queue.Job, error) {
 	var changed []*queue.Job
+	busy := goingOut()
 	err := store.Update(func(jobs []*queue.Job) ([]*queue.Job, error) {
 		for _, j := range jobs {
-			if (j.Status == queue.Pending || j.Status == queue.Failed) && pick(j) {
+			if (j.Status == queue.Pending || j.Status == queue.Failed) && j.ID != busy && pick(j) {
 				j.ToDraft()
 				changed = append(changed, j)
 			}
@@ -99,9 +110,10 @@ func draftJobs(store *queue.Store, pick func(*queue.Job) bool) ([]*queue.Job, er
 // scheduleJobs puts the picked drafts (or waiting or failed posts) at at.
 func scheduleJobs(store *queue.Store, at time.Time, pick func(*queue.Job) bool) ([]*queue.Job, error) {
 	var changed []*queue.Job
+	busy := goingOut()
 	err := store.Update(func(jobs []*queue.Job) ([]*queue.Job, error) {
 		for _, j := range jobs {
-			if j.Status != queue.Done && pick(j) {
+			if j.Status != queue.Done && j.ID != busy && pick(j) {
 				j.Schedule(at)
 				changed = append(changed, j)
 			}
@@ -123,7 +135,7 @@ func queueDrafts(store *queue.Store, sub string, args []string) (bool, error) {
 			return true, err
 		}
 		if len(js) == 0 {
-			return true, errors.New("nothing waiting or failed with that ID")
+			return true, errors.New("nothing waiting or failed with that ID (a post going out right now can't change)")
 		}
 		printWarns(retimeMoved(js))
 		fmt.Printf("%s now a draft; postr queue schedule ID WHEN puts it back\n", plural(len(js), "post"))
@@ -148,7 +160,7 @@ func queueDrafts(store *queue.Store, sub string, args []string) (bool, error) {
 			return true, err
 		}
 		if len(js) == 0 {
-			return true, errors.New("no post with that ID that hasn't gone out")
+			return true, errors.New("no post with that ID that hasn't gone out (a post going out right now can't change)")
 		}
 		printWarns(retimeMoved(js))
 		fmt.Printf("%s scheduled for %s\n", plural(len(js), "post"), at.Local().Format("Mon 2 Jan 15:04"))

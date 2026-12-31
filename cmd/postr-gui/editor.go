@@ -74,7 +74,8 @@ func postDialog(rev *ui.Signal[int]) {
 		d := get()
 		plat, acc := jobPlatform(j), jobAccount(j)
 		col := acctPalette[accountColor(d.accts, plat, acc)]
-		editable := j.Status != queue.Done
+		sending := d.postingOK && d.posting.Job == j.ID
+		editable := j.Status != queue.Done && !sending
 
 		ui.Column().Style(s.Gap(14)).Children(func() {
 			ui.Row().Style(rowS, s.Gap(12)).Children(func() {
@@ -85,6 +86,9 @@ func postDialog(rev *ui.Signal[int]) {
 				})
 				stateChip(d, j)
 			})
+			if sending {
+				ui.Text("Going out right now. It can change once the scheduler is done with it.").Style(s.FontSize(12), s.TextColor(brand))
+			}
 			for t, e := range j.Errors {
 				ui.Text(t+": "+e).Style(s.FontSize(12), s.TextColor(bad), s.MaxLines(3))
 			}

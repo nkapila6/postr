@@ -60,6 +60,9 @@ func jobText(j *queue.Job, platform string) string {
 
 // jobActions is what can be done to a queued or finished post.
 func jobActions(j *queue.Job) []string {
+	if j.ID == goingOut() {
+		return []string{"Back"} // the scheduler is sending it
+	}
 	if j.Status == queue.Done {
 		return []string{"Post again", "Duplicate as draft", "Back"}
 	}

@@ -541,6 +541,10 @@ func (m *app) keyQueue(key string) tea.Cmd {
 			return nil
 		}
 	}
+	if j != nil && j.ID == goingOut() && slices.Contains([]string{"x", "d", "delete", "t", "c", "e", "p"}, key) {
+		m.flash = "that one is going out right now; it can change once it's done"
+		return nil
+	}
 	switch key {
 	case "enter":
 		if i := m.sel[tabQueue]; i < len(qr) {
