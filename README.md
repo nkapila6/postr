@@ -144,6 +144,26 @@ It shows the same things as the terminal app, from the same files and logins, so
 ![Queue](assets/gui-queue.png)
 ![Calendar](assets/gui-calendar.png)
 
+The charts answer back: hover a day, a slice or a point for its numbers, click a name in the views legend to hide that account, click a posting day to open that month, click a top post to open it.
+
+![Hovering a day in the views chart](assets/gui-hover.png)
+
+### Layouts
+
+Three frames to try, picked with `-layout`: `postr gui -layout top`, `rail` or `side` (no flag is the sidebar in the shots above).
+
+**top**: tabs and the scheduler's status in a bar across the top, the dashboard full width.
+
+![Top bar layout](assets/gui-layout-top.png)
+
+**rail**: a slim strip of icons, accounts at the bottom.
+
+![Icon rail layout](assets/gui-layout-rail.png)
+
+**side**: a soft sidebar with the page on a raised sheet, shown in light mode.
+
+![Soft sidebar layout](assets/gui-layout-side.png)
+
 The window never posts. The scheduler does, as always; the window reads the state files every couple of seconds, so a post going out, failing or finishing shows up on its own. Its edits (retry, cancel, pause) go through the same locked queue file as the CLI. Numbers from the platforms load in the background, are cached like the terminal app's, and refresh every 15 minutes or when you hit Refresh.
 
 It comes with the Homebrew formula and the curl script, and `postr update` keeps it in step with `postr`. With `go install`, add `go install github.com/nkapila6/postr/cmd/postr-gui@latest` too. `postr-gui -shot DIR` draws every page to PNGs without opening a window, which is how the screenshots here are made.

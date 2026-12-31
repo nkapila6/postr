@@ -40,7 +40,7 @@ func cmdGUI(args []string) error {
 	}
 	// through the bundle on macOS, so the Dock shows the app and its icon
 	if runtime.GOOS == "darwin" && app != "" {
-		return exec.Command("/usr/bin/open", app).Run()
+		return exec.Command("/usr/bin/open", append([]string{app, "--args"}, args...)...).Run()
 	}
 	return exec.Command(bin, args...).Start()
 }
