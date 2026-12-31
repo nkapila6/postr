@@ -238,12 +238,22 @@ An ntfy URL gets plain text with a title, which reads well as a phone notificati
 
 Instagram won't take a file, only a public URL it downloads from. Reels try a direct upload first; photos, carousels and any reel that upload refuses get served from your Mac through a tunnel that lives only until Instagram has the file. Each file sits behind a random path.
 
-| Tunnel | Setup | Notes |
-|---|---|---|
-| `devtunnel` (Microsoft Dev Tunnels, what VS Code's port forwarding uses) | `brew install --cask devtunnel`, then `devtunnel user login -g` once | Fast (a 50 MB file in about 5 seconds when tested) and reachable straight away. 5 GB a month on the free tier. Temporary tunnels are deleted when postr closes them |
-| `cloudflared` (Cloudflare quick tunnel) | `brew install cloudflared` | No account. Since December 2026 a new tunnel's address can take a few minutes to appear, so postr waits up to 10 minutes for it |
+| Tunnel | Install | Login | Notes |
+|---|---|---|---|
+| `devtunnel` (Microsoft Dev Tunnels, what VS Code's port forwarding uses) | `brew install --cask devtunnel` | yes, once: a GitHub or Microsoft account | Fast (a 50 MB file in about 5 seconds when tested) and reachable straight away. 5 GB a month on the free tier. Temporary tunnels are deleted when postr closes them |
+| `cloudflared` (Cloudflare quick tunnel) | `brew install cloudflared` | no, no account needed | Since December 2026 a new tunnel's address can take a few minutes to appear, so postr waits up to 10 minutes for it |
 
-postr tries them in the order of the `tunnels` setting and moves on when one doesn't come up. `postr doctor` (and the scheduler's morning check) tells you when one isn't installed or devtunnel's login has lapsed.
+Setting up Dev Tunnels:
+
+```sh
+brew install --cask devtunnel
+devtunnel user login -g      # GitHub; plain `devtunnel user login` for a Microsoft account
+devtunnel user show          # should say "Logged in as ..."
+```
+
+The login is stored by devtunnel, not postr, and the scheduler uses it from then on. If it ever lapses, `postr doctor` and the morning check say so, and postr falls back to the next tunnel in the list. Cloudflare needs nothing beyond the install.
+
+postr tries them in the order of the `tunnels` setting and moves on when one doesn't come up.
 
 ```sh
 postr config set tunnels cloudflared,devtunnel   # Cloudflare first
