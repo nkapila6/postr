@@ -200,6 +200,7 @@ func postDialog(rev *ui.Signal[int]) {
 						sp := j.Spec
 						nj := queue.NewJob(&sp)
 						nj.ToDraft()
+						nj.At = j.At
 						return st.Add(nj)
 					})
 				})

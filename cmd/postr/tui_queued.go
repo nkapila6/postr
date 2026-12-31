@@ -61,13 +61,16 @@ func jobText(j *queue.Job, platform string) string {
 // jobActions is what can be done to a queued or finished post.
 func jobActions(j *queue.Job) []string {
 	if j.Status == queue.Done {
-		return []string{"Post again", "Back"}
+		return []string{"Post again", "Duplicate as draft", "Back"}
 	}
-	a := []string{"Change time"}
+	if j.Status == queue.Draft {
+		return []string{"Schedule", "Edit text", "Duplicate as draft", "Cancel this post", "Back"}
+	}
+	a := []string{"Change time", "Edit text"}
 	if j.Status == queue.Failed || j.Attempts > 0 {
 		a = append(a, "Retry")
 	}
-	return append(a, "Post again", "Cancel this post", "Back")
+	return append(a, "Move to drafts", "Post again", "Duplicate as draft", "Cancel this post", "Back")
 }
 
 func (m *app) jobAction(j *queue.Job, a string) tea.Cmd {
@@ -81,8 +84,65 @@ func (m *app) jobAction(j *queue.Job, a string) tea.Cmd {
 		return m.postAgain(j)
 	case "Cancel this post":
 		return m.cancelJob(j)
+	case "Schedule":
+		return m.changeTime(j)
+	case "Edit text":
+		return m.editText(j)
+	case "Move to drafts":
+		return m.toggleDraft(j, false)
+	case "Duplicate as draft":
+		return m.queueEdit("copied to drafts: "+status.JobLabel(j), func(s *queue.Store) error {
+			sp := j.Spec
+			nj := queue.NewJob(&sp)
+			nj.ToDraft()
+			nj.At = j.At
+			return s.Add(nj)
+		})
 	}
 	return nil
+}
+
+// editText changes what a waiting post or draft says, for the platforms it
+// hasn't reached yet. YouTube text that's already uploaded lives on YouTube.
+func (m *app) editText(j *queue.Job) tea.Cmd {
+	sent := func(t string) bool { _, ok := j.Results[t]; return ok }
+	sp := j.Spec
+	var fields []huh.Field
+	var ytTitle, ytDesc, igCap, liText string
+	if sp.Has("youtube") && sp.YouTube != nil && !sent("youtube") {
+		ytTitle, ytDesc = sp.YouTube.Title, or(sp.YouTube.Description, sp.Text)
+		fields = append(fields, huh.NewInput().Title("YouTube title").Value(&ytTitle),
+			huh.NewText().Title("YouTube description").Lines(5).Value(&ytDesc))
+	}
+	if sp.Has("instagram") && sp.Instagram != nil && !sent("instagram") {
+		igCap = or(sp.Instagram.Caption, sp.Text)
+		fields = append(fields, huh.NewText().Title("Instagram caption").Lines(8).Value(&igCap))
+	}
+	if sp.Has("linkedin") && sp.LinkedIn != nil && !sent("linkedin") {
+		liText = or(sp.LinkedIn.Text, sp.Text)
+		fields = append(fields, huh.NewText().Title("LinkedIn text").Lines(8).Value(&liText))
+	}
+	if len(fields) == 0 {
+		m.flash = "every platform on this post already has it; change it there"
+		return nil
+	}
+	return m.showForm("Edit text", scrMain, func() tea.Cmd {
+		return m.queueEdit("saved: "+status.JobLabel(j), func(s *queue.Store) error {
+			return s.Edit(j.ID, func(x *queue.Job) error {
+				if x.Spec.YouTube != nil && ytTitle != "" {
+					x.Spec.YouTube.Title, x.Spec.YouTube.Description = ytTitle, ytDesc
+				}
+				if x.Spec.Instagram != nil && igCap != "" {
+					x.Spec.Instagram.Caption = igCap
+				}
+				if x.Spec.LinkedIn != nil && liText != "" {
+					x.Spec.LinkedIn.Text = liText
+				}
+				x.Updated = time.Now()
+				return nil
+			})
+		})
+	}, huh.NewGroup(fields...))
 }
 
 const whenHelp = `"2026-12-16 10:00", "tomorrow 18:00", "18:00" or "now"`
@@ -287,8 +347,11 @@ func (m *app) cycleQState() {
 // toggleDraft moves the marked posts (or the one under the cursor) between
 // drafts and the schedule. A draft goes back at its old time, or in an hour
 // if that's gone by.
-func (m *app) toggleDraft(j *queue.Job) tea.Cmd {
-	js := m.targets()
+func (m *app) toggleDraft(j *queue.Job, marks bool) tea.Cmd {
+	var js []*queue.Job
+	if marks {
+		js = m.targets()
+	}
 	if len(js) == 0 && j != nil {
 		js = []*queue.Job{j}
 	}

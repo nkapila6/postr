@@ -582,7 +582,7 @@ func (m *app) keyQueue(key string) tea.Cmd {
 		return m.specForm()
 	case "e":
 		if j != nil && j.Status != queue.Done {
-			return m.toggleDraft(j)
+			return m.toggleDraft(j, true)
 		}
 	case "a":
 		m.cycleQAcct()
@@ -610,10 +610,10 @@ func (m *app) jobDetail(j *queue.Job) {
 		if len(s.Instagram.Carousel) > 0 {
 			media = strings.Join(s.Instagram.Carousel, ", ")
 		}
-		body = append(body, "Instagram ("+s.Instagram.Account+"): "+media+"\n\n"+s.Instagram.Caption)
+		body = append(body, "Instagram ("+s.Instagram.Account+"): "+media+"\n\n"+or(s.Instagram.Caption, s.Text))
 	}
 	if s.LinkedIn != nil {
-		body = append(body, "LinkedIn ("+or(s.LinkedIn.Account, "default")+"): "+s.LinkedIn.Media+"\n\n"+s.LinkedIn.Text)
+		body = append(body, "LinkedIn ("+or(s.LinkedIn.Account, "default")+"): "+s.LinkedIn.Media+"\n\n"+or(s.LinkedIn.Text, s.Text))
 	}
 	if s.YouTube != nil {
 		body = append(body, "YouTube ("+s.YouTube.Account+"): "+s.YouTube.Title)
