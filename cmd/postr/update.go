@@ -135,7 +135,21 @@ func releaseUpdate(ctx context.Context, dest string, force bool) error {
 	if err != nil {
 		return err
 	}
-	// write next to the target and rename, so a failed write leaves the old binary
+	if err := swapBinary(dest, bin); err != nil {
+		return err
+	}
+	// the window ships in the same archive from v0.0.8 on; keep it in step
+	if gui, err := untarFile(tgz, "postr-gui"); err == nil {
+		if err := swapBinary(filepath.Join(filepath.Dir(dest), "postr-gui"), gui); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: postr-gui not updated: %v\n", err)
+		}
+	}
+	return nil
+}
+
+// swapBinary writes next to the target and renames, so a failed write leaves
+// the old binary.
+func swapBinary(dest string, bin []byte) error {
 	tmp := dest + ".new"
 	if err := os.WriteFile(tmp, bin, 0o755); err != nil {
 		return err

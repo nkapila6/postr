@@ -1,5 +1,6 @@
 #!/bin/sh
-# Install postr from the latest GitHub release.
+# Install postr (the CLI and app) and postr-gui (the window) from the latest
+# GitHub release.
 #   curl -fsSL https://raw.githubusercontent.com/nkapila6/postr/main/install.sh | sh
 # POSTR_VERSION=v0.0.1 picks a release, POSTR_INSTALL_DIR picks where it goes
 # (default ~/.local/bin).
@@ -49,6 +50,11 @@ tar -xzf "$tmp/$file" -C "$tmp"
 mkdir -p "$dir"
 install -m 755 "$tmp/postr" "$dir/postr"
 echo "installed $("$dir/postr" --version) to $dir/postr"
+# releases before v0.0.8 have no window
+if [ -f "$tmp/postr-gui" ]; then
+	install -m 755 "$tmp/postr-gui" "$dir/postr-gui"
+	echo "installed postr-gui to $dir/postr-gui (open it with: postr gui)"
+fi
 
 case ":$PATH:" in
 *":$dir:"*) ;;

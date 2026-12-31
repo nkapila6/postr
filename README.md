@@ -17,6 +17,7 @@ brew install nkapila6/tap/postr
 curl -fsSL https://raw.githubusercontent.com/nkapila6/postr/main/install.sh | sh
 # or
 go install github.com/nkapila6/postr/cmd/postr@latest
+go install github.com/nkapila6/postr/cmd/postr-gui@latest   # the window, with go install only
 ```
 
 Then:
@@ -27,7 +28,7 @@ postr                  # the app
 postr update           # later: latest release, scheduler restarted on it if anything changed
 ```
 
-The curl script grabs the right build for your Mac or Linux box from the latest release, checks its checksum and puts it in `~/.local/bin` (`POSTR_INSTALL_DIR` to change that, `POSTR_VERSION=v0.0.1` for a specific release).
+Each of these gets you both pieces: `postr` (the CLI and terminal app) and `postr-gui` (the window, `postr gui`). The curl script grabs the right build for your Mac or Linux box from the latest release, checks its checksum and puts both in `~/.local/bin` (`POSTR_INSTALL_DIR` to change that, `POSTR_VERSION=v0.0.1` for a specific release).
 
 ## How posting works
 
@@ -143,7 +144,7 @@ It shows the same things as the terminal app, from the same files and logins, so
 
 The window never posts. The scheduler does, as always; the window reads the state files every couple of seconds, so a post going out, failing or finishing shows up on its own. Its edits (retry, cancel, pause) go through the same locked queue file as the CLI. Numbers from the platforms load in the background, are cached like the terminal app's, and refresh every 15 minutes or when you hit Refresh.
 
-Until it's in a release: `go install github.com/nkapila6/postr/cmd/postr-gui@main`. `postr-gui -shot DIR` draws every page to PNGs without opening a window, which is how the screenshots here are made.
+It comes with the Homebrew formula and the curl script, and `postr update` keeps it in step with `postr`. With `go install`, add `go install github.com/nkapila6/postr/cmd/postr-gui@latest` too. `postr-gui -shot DIR` draws every page to PNGs without opening a window, which is how the screenshots here are made.
 
 ## What the review checks
 

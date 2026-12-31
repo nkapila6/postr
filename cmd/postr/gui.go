@@ -26,4 +26,3 @@ func cmdGUI(args []string) error {
 	cmd := exec.Command(bin, args...)
 	return cmd.Start()
 }
-
