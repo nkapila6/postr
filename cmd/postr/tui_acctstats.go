@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nkapila6/postr/internal/cache"
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/youtube"
 )
@@ -45,7 +46,7 @@ func (m *app) loadAcctStats(force bool) tea.Cmd {
 	}
 	return func() tea.Msg {
 		var hit acctStats
-		if !force && cacheGet("account-stats", statsTTL, &hit) {
+		if !force && cache.Get("account-stats", cache.StatsTTL, &hit) {
 			return acctStatsMsg(hit)
 		}
 		ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
@@ -144,7 +145,7 @@ func (m *app) loadAcctStats(force bool) tea.Cmd {
 		}
 		wg.Wait()
 		recordStats(rows)
-		cacheSet("account-stats", out)
+		cache.Set("account-stats", out)
 		return acctStatsMsg(out)
 	}
 }
