@@ -119,7 +119,7 @@ Charts are drawn with [tuios plot](https://tuios.dev/docs/libraries/plot) in you
 **Queue**
 - shows everything coming up, including YouTube's scheduled videos (read-only, enter opens them to reschedule), then drafts, then what's done
 - `a` filters by account, `s` by state (waiting, drafts, needs you, posted)
-- `c` change time, `t` retry, `p` post again, `x` cancel, `e` moves a post to drafts or back on the schedule
+- `c` change time, `t` retry, `p` post again, `x` cancel, `e` moves a post to drafts or back on the schedule, ctrl+z undoes (YouTube included)
 - enter opens a post: change its time, edit its text, move it to drafts, duplicate it as a draft
 - space marks posts, `*` marks all of one account's, `m` moves them by `1d`, `-12h`...
 - `A` lines posts up with the same clip on another platform
@@ -139,13 +139,29 @@ It shows the same things as the terminal app, from the same files and logins, so
 
 - **Home**: queue, logins, posts this week, every account's numbers with a sparkline, YouTube views by day, posts by account, up next, top posts, posting days
 - **Queue**: what's waiting by day, drafts, what failed or got held (Retry, Post anyway). Filter by state, account or platform, or search. Click a post to change its time, text or account, move it to drafts, duplicate or remove it. Tick a few to move them all by `1d`, send them to drafts or remove them
-- **Calendar**: a month of posted and queued posts. Drag a post onto another day to move it (it keeps its time of day), or drag a draft from the tray to schedule it. Click a day for its full list, a post to open it
+- **Calendar**: a month or a week of posted and queued posts. Drag a post onto another day to move it (it keeps its time of day; in the week view, drop it on an hour to change that too), or drag a draft from the tray to schedule it. Click a day for its full list, a post to open it
+- **New drafts**: the New draft button, Cmd+N, or drop a video or picture anywhere on the window. Pick the accounts, write the text, and it's saved as a draft through `postr post --draft`, with the same checks as any post
 - **Accounts**: login state, queued count, last post, pause and resume an account
 - **Settings**: the same settings as `postr config`, written through it
 
 ![Queue](assets/gui-queue.png)
 ![A post open for editing](assets/gui-post.png)
 ![Calendar, with a day open](assets/gui-calendar.png)
+![The week view](assets/gui-week.png)
+
+Every change in the window can be taken back: Undo shows next to the message, or press Cmd+Z. A post that went out in the meantime stays sent, and anything YouTube already holds gets its old time back too. A post that's going out right now can't be changed until the scheduler is done with it.
+
+| Key | Does |
+|---|---|
+| Cmd+1 to Cmd+5 | Home, Queue, Calendar, Accounts, Settings |
+| Cmd+N | new draft |
+| Cmd+F | search the queue |
+| Cmd+Z | undo the last change |
+| Cmd+R | refresh the numbers |
+| Delete | remove the ticked posts (asks first) |
+| Escape | untick, leave layout editing, close the day panel |
+
+On Linux, Ctrl instead of Cmd. If the `postr` the window finds is older than the window, it says so at the top instead of failing when you move a post.
 
 The charts answer back: hover a day, a slice or a point for its numbers, click a name in the views legend to hide that account, click a posting day to open that month, click a top post to open it.
 
