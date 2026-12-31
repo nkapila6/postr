@@ -13,6 +13,7 @@ import (
 	"tuios.dev/plot"
 
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/status"
 )
 
 const dashDays = 30
@@ -146,7 +147,7 @@ func (m *app) delta(d int64, ok bool) string {
 // posts, and anything stuck.
 func (m *app) todayStrip(mw int) string {
 	var parts []string
-	if p, ok := currentPublishing(time.Now()); ok {
+	if p, ok := status.Publishing(time.Now()); ok {
 		parts = append(parts, m.st.accent.Bold(true).Render("posting now ")+oneLine(p.What, 50))
 	} else {
 		parts = append(parts, m.st.muted.Render("nothing posting"))

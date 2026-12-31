@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nkapila6/postr/internal/config"
+	"github.com/nkapila6/postr/internal/status"
 	"github.com/nkapila6/postr/internal/tunnel"
 )
 
@@ -120,7 +121,7 @@ func savedSettings() map[string]string {
 	}
 	if settingsCache.vals == nil || p != settingsCache.path || !fi.ModTime().Equal(settingsCache.mod) {
 		vals := map[string]string{}
-		readJSON("settings.json", &vals)
+		status.ReadJSON("settings.json", &vals)
 		settingsCache.vals, settingsCache.mod, settingsCache.path = vals, fi.ModTime(), p
 	}
 	return settingsCache.vals

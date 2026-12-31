@@ -19,6 +19,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/status"
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
@@ -477,7 +478,7 @@ func (m *app) viewQueue(mw, mh int) string {
 		if j.Status == queue.Pending && j.Held(m.paused) {
 			state = "paused"
 		}
-		rows[i] = []string{mark, day, j.At.Local().Format("15:04"), rel(j.At), state, strings.Join(j.Spec.Targets, ","), jobLabel(j)}
+		rows[i] = []string{mark, day, j.At.Local().Format("15:04"), rel(j.At), state, strings.Join(j.Spec.Targets, ","), status.JobLabel(j)}
 	}
 	tw := mw - m.previewW(mw)
 	table := m.rowsView([]string{"", "DAY", "TIME", "", "STATE", "TO", "POST"}, rows, tw, mh-5,
@@ -597,7 +598,7 @@ func (m *app) jobDetail(j *queue.Job) {
 	if s.YouTube != nil {
 		body = append(body, "YouTube ("+s.YouTube.Account+"): "+s.YouTube.Title)
 	}
-	m.openDetail(itemDetail{thumb: jobThumb(j), title: jobLabel(j), facts: facts, body: strings.Join(body, "\n\n---\n\n"), actions: jobActions(j),
+	m.openDetail(itemDetail{thumb: jobThumb(j), title: status.JobLabel(j), facts: facts, body: strings.Join(body, "\n\n---\n\n"), actions: jobActions(j),
 		do: func(a string) tea.Cmd { return m.jobAction(j, a) }})
 }
 
@@ -607,9 +608,9 @@ func (m *app) cancelJob(j *queue.Job) tea.Cmd {
 		if !yes {
 			return nil
 		}
-		return m.queueEdit("removed "+jobLabel(j), func(s *queue.Store) error { return s.Remove(j.ID) })
+		return m.queueEdit("removed "+status.JobLabel(j), func(s *queue.Store) error { return s.Remove(j.ID) })
 	}, huh.NewGroup(huh.NewConfirm().Title("Remove this post from the queue?").
-		Description(jobLabel(j)+"\n"+j.At.Local().Format("Mon Jan 02 15:04")).
+		Description(status.JobLabel(j)+"\n"+j.At.Local().Format("Mon Jan 02 15:04")).
 		Affirmative("Remove").Negative("Keep").Value(&yes)))
 }
 
@@ -618,9 +619,9 @@ func (m *app) retryJob(j *queue.Job) tea.Cmd {
 		m.flash = "that one hasn't failed"
 		return nil
 	}
-	done := "will retry " + jobLabel(j)
+	done := "will retry " + status.JobLabel(j)
 	if j.Duplicate {
-		done = "will post it anyway: " + jobLabel(j)
+		done = "will post it anyway: " + status.JobLabel(j)
 	}
 	return m.queueEdit(done, func(s *queue.Store) error {
 		return s.Edit(j.ID, func(j *queue.Job) error {

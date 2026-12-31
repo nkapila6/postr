@@ -8,8 +8,6 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
-
-	"github.com/nkapila6/postr/internal/queue"
 )
 
 // styles keeps the app neutral, like the icon: greys, one violet accent,
@@ -264,27 +262,6 @@ var ansiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
 func stripANSI(s string) string { return ansiRe.ReplaceAllString(s, "") }
 
 // jobLabel is a one-line description of a queued post.
-func jobLabel(j *queue.Job) string {
-	s := j.Spec
-	var who, text, media string
-	switch {
-	case s.Instagram != nil:
-		who, text, media = s.Instagram.Account, s.Instagram.Caption, s.Instagram.Media
-	case s.LinkedIn != nil:
-		who, text, media = or(s.LinkedIn.Account, s.LinkedIn.As), s.LinkedIn.Text, s.LinkedIn.Media
-	case s.YouTube != nil:
-		who, text, media = s.YouTube.Account, s.YouTube.Title, s.YouTube.Media
-	}
-	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	if first == "" && media != "" {
-		first = media[strings.LastIndex(media, "/")+1:]
-	}
-	if len([]rune(first)) > 48 {
-		first = string([]rune(first)[:47]) + "..."
-	}
-	return who + ": " + first
-}
-
 // postrTheme is huh's base theme with the app's violet accent instead of Charm's pink.
 func postrTheme(dark bool) *huh.Styles {
 	t := huh.ThemeBase(dark)

@@ -26,6 +26,7 @@ import (
 
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/status"
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
@@ -784,7 +785,7 @@ func (m *app) header() string {
 		sched = m.st.muted.Render("scheduler n/a")
 	}
 	var mismatch string
-	if m.schedLabel != "" && !sameBuild(m.schedLabel, fullVersion()) {
+	if m.schedLabel != "" && !status.SameBuild(m.schedLabel, fullVersion()) {
 		mismatch = m.st.warn.Render("   scheduler runs " + m.schedLabel)
 	}
 	ver := m.st.muted.Render("   " + fullVersion() + " ")

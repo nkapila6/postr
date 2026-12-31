@@ -13,6 +13,7 @@ import (
 	"github.com/nkapila6/postr/internal/config"
 	"github.com/nkapila6/postr/internal/history"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/status"
 )
 
 type liveMsg struct{}
@@ -54,7 +55,7 @@ func (m *app) onLive() tea.Cmd {
 		}
 	}
 	m.postingAt = time.Time{} // make the header read publishing.json again
-	if p, ok := currentPublishing(time.Now()); ok {
+	if p, ok := status.Publishing(time.Now()); ok {
 		if p.Job != m.live.posting {
 			m.flash = "posting now: " + p.What
 		}
@@ -89,9 +90,9 @@ func (m *app) settled(old, now []*queue.Job) tea.Cmd {
 					break
 				}
 			}
-			m.flash = "posted " + jobWhat(j) + link
+			m.flash = "posted " + status.JobWhat(j) + link
 		case queue.Failed:
-			m.flash = fmt.Sprintf("failed %s: postr queue ls, then retry", jobWhat(j))
+			m.flash = fmt.Sprintf("failed %s: postr queue ls, then retry", status.JobWhat(j))
 		}
 		for _, key := range j.Accounts() {
 			for _, a := range m.home.accounts {

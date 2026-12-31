@@ -12,6 +12,7 @@ import (
 	"github.com/nkapila6/postr/internal/config"
 	"github.com/nkapila6/postr/internal/post"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/status"
 )
 
 func TestCmpVersion(t *testing.T) {
@@ -66,18 +67,18 @@ func TestCurrentPublishing(t *testing.T) {
 	testHome(t)
 	now := time.Now()
 	p, _ := config.Path("publishing.json")
-	if _, ok := currentPublishing(now); ok {
+	if _, ok := status.Publishing(now); ok {
 		t.Fatal("no mark, nothing posting")
 	}
-	writeJSON(p, publishingMark{Job: "a1", What: "x", PID: os.Getpid(), Started: now})
-	if _, ok := currentPublishing(now); !ok {
+	status.WriteJSON(p, status.Mark{Job: "a1", What: "x", PID: os.Getpid(), Started: now})
+	if _, ok := status.Publishing(now); !ok {
 		t.Fatal("live mark not seen")
 	}
-	if _, ok := currentPublishing(now.Add(publishingStale + time.Minute)); ok {
+	if _, ok := status.Publishing(now.Add(status.PublishingStale + time.Minute)); ok {
 		t.Fatal("stale mark counted")
 	}
-	writeJSON(p, publishingMark{Job: "a1", PID: 999999, Started: now})
-	if _, ok := currentPublishing(now); ok {
+	status.WriteJSON(p, status.Mark{Job: "a1", PID: 999999, Started: now})
+	if _, ok := status.Publishing(now); ok {
 		t.Fatal("mark from a dead process counted")
 	}
 }
@@ -86,12 +87,12 @@ func TestMarkPublishing(t *testing.T) {
 	testHome(t)
 	j := queue.NewJob(&post.Spec{Targets: []string{"instagram"}, Instagram: &post.InstagramOpts{Account: "nkyapsai", Caption: "My side project"}})
 	markPublishing(j, true)
-	m, ok := currentPublishing(time.Now())
+	m, ok := status.Publishing(time.Now())
 	if !ok || m.Job != j.ID || !strings.Contains(m.What, "instagram:nkyapsai") {
 		t.Fatalf("got %+v, %v", m, ok)
 	}
 	markPublishing(j, false)
-	if _, ok := currentPublishing(time.Now()); ok {
+	if _, ok := status.Publishing(time.Now()); ok {
 		t.Fatal("mark not cleared")
 	}
 }
@@ -103,21 +104,21 @@ func TestPlannedRestartSkipsCrashLoopGuard(t *testing.T) {
 	store.Add(queue.NewJob(&post.Spec{Targets: []string{"instagram"}, Instagram: &post.InstagramOpts{Account: "nkyapsai", Media: "/x/a.jpg"}}))
 	now := time.Now()
 	for i := range 6 {
-		markPlannedRestart()
+		status.MarkPlannedRestart()
 		crashLoopGuard(store, now.Add(time.Duration(i)*time.Second))
 	}
 	if p, _ := queue.Paused(); len(p) != 0 {
 		t.Fatalf("planned restarts paused accounts: %v", p)
 	}
-	if plannedRestart(time.Now()) {
+	if status.PlannedRestart(time.Now()) {
 		t.Fatal("the marker should be used up")
 	}
 }
 
 func TestPlannedRestartExpires(t *testing.T) {
 	testHome(t)
-	markPlannedRestart()
-	if plannedRestart(time.Now().Add(5 * time.Minute)) {
+	status.MarkPlannedRestart()
+	if status.PlannedRestart(time.Now().Add(5 * time.Minute)) {
 		t.Fatal("an old marker shouldn't count")
 	}
 }
@@ -126,7 +127,7 @@ func TestPlannedRestartExpires(t *testing.T) {
 func TestQuiesceWaitsForPost(t *testing.T) {
 	testHome(t)
 	p, _ := config.Path("publishing.json")
-	writeJSON(p, publishingMark{Job: "a1", What: "x", PID: os.Getpid(), Started: time.Now()})
+	status.WriteJSON(p, status.Mark{Job: "a1", What: "x", PID: os.Getpid(), Started: time.Now()})
 	go func() {
 		time.Sleep(300 * time.Millisecond)
 		os.Remove(p)
@@ -151,7 +152,7 @@ func TestQuiesceWaitsForPost(t *testing.T) {
 func TestQuiesceForceDoesNotWait(t *testing.T) {
 	testHome(t)
 	p, _ := config.Path("publishing.json")
-	writeJSON(p, publishingMark{Job: "a1", PID: os.Getpid(), Started: time.Now()})
+	status.WriteJSON(p, status.Mark{Job: "a1", PID: os.Getpid(), Started: time.Now()})
 	start := time.Now()
 	release, err := quiesce(true)
 	defer release()
@@ -163,7 +164,7 @@ func TestQuiesceForceDoesNotWait(t *testing.T) {
 func TestInstallingIgnoresOldMark(t *testing.T) {
 	testHome(t)
 	p, _ := config.Path("install.json")
-	writeJSON(p, time.Now().Add(-time.Hour))
+	status.WriteJSON(p, time.Now().Add(-time.Hour))
 	if installing() {
 		t.Fatal("a mark from a dead install shouldn't hold the queue forever")
 	}
@@ -258,13 +259,13 @@ func TestVersionWithCommit(t *testing.T) {
 		{"", false, "v0.0.4"},
 	}
 	for _, c := range cases {
-		if got := withCommit("v0.0.4", shortCommit(c.rev, c.dirty)); got != c.want {
+		if got := status.WithCommit("v0.0.4", status.ShortCommit(c.rev, c.dirty)); got != c.want {
 			t.Errorf("rev %q dirty %v: got %q, want %q", c.rev, c.dirty, got, c.want)
 		}
 	}
-	a := daemonState{Version: "v0.0.4", Commit: "4f8dbfa"}
-	b := daemonState{Version: "v0.0.4", Commit: "19d00e7"}
-	if a.label() == b.label() {
+	a := status.State{Version: "v0.0.4", Commit: "4f8dbfa"}
+	b := status.State{Version: "v0.0.4", Commit: "19d00e7"}
+	if a.Label() == b.Label() {
 		t.Fatal("same version, different commits must not look the same")
 	}
 }
@@ -280,8 +281,8 @@ func TestSameBuild(t *testing.T) {
 		{"v0.0.3", "v0.0.4 (66f8874)", false},
 	}
 	for _, c := range cases {
-		if got := sameBuild(c.a, c.b); got != c.want {
-			t.Errorf("sameBuild(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		if got := status.SameBuild(c.a, c.b); got != c.want {
+			t.Errorf("status.SameBuild(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
 		}
 	}
 }

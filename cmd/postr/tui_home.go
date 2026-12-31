@@ -24,6 +24,7 @@ import (
 	"github.com/nkapila6/postr/internal/instagram"
 	"github.com/nkapila6/postr/internal/linkedin"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/status"
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
@@ -259,8 +260,8 @@ func (m *app) timeline() []tlItem {
 		} else if j.Attempts > 0 {
 			state = "retrying"
 		}
-		who, _, _ := strings.Cut(jobLabel(j), ": ")
-		_, text, _ := strings.Cut(jobLabel(j), ": ")
+		who, _, _ := strings.Cut(status.JobLabel(j), ": ")
+		_, text, _ := strings.Cut(status.JobLabel(j), ": ")
 		it := tlItem{at: j.At, platform: strings.Join(j.Spec.Targets, ","), account: who, state: state,
 			title: text, job: j, thumb: jobThumb(j), open: func() { m.jobDetail(j) }}
 		if j.Status == queue.Failed {
@@ -664,7 +665,7 @@ func (m *app) runDue() tea.Cmd {
 	}
 	var facts []string
 	for _, j := range due {
-		facts = append(facts, m.fact(j.At.Format("Jan 02 15:04"), jobLabel(j)))
+		facts = append(facts, m.fact(j.At.Format("Jan 02 15:04"), status.JobLabel(j)))
 	}
 	ctx := m.ctx
 	return m.review(review{

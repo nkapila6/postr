@@ -17,6 +17,7 @@ import (
 
 	"github.com/nkapila6/postr/internal/config"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/status"
 )
 
 const agentLabel = "dev.postr.agent"
@@ -141,8 +142,8 @@ func cmdDaemon(args []string) error {
 			return nil
 		}
 		// the service manager knows the binary path, not which build is behind it
-		if st, ok := readDaemonState(); ok && pidAlive(st.PID) {
-			fmt.Printf("version = %s\n", st.label())
+		if st, ok := status.Daemon(); ok && status.PIDAlive(st.PID) {
+			fmt.Printf("version = %s\n", st.Label())
 		}
 		return nil
 	}
@@ -152,8 +153,8 @@ func cmdDaemon(args []string) error {
 // installService writes the service file and (re)starts the scheduler, without
 // cutting off a post that's going out and without downgrading it by accident.
 func installService(svc service, exe string, force bool) error {
-	old, running := readDaemonState()
-	running = running && pidAlive(old.PID)
+	old, running := status.Daemon()
+	running = running && status.PIDAlive(old.PID)
 	if running && !force {
 		if c, ok := cmpVersion(version, old.Version); ok && c < 0 {
 			return fmt.Errorf("the scheduler is running %s and this is %s, an older build. To go back anyway: postr daemon install --force", old.Version, version)
@@ -172,7 +173,7 @@ func installService(svc service, exe string, force bool) error {
 	if err := os.WriteFile(svc.file, svc.body(exe), 0o644); err != nil {
 		return err
 	}
-	markPlannedRestart()
+	status.MarkPlannedRestart()
 	// stop first so reinstalling picks up a new binary path
 	svc.unload()
 	// stopping returns before the job is gone, and starting over it fails
@@ -186,12 +187,12 @@ func installService(svc service, exe string, force bool) error {
 		return fmt.Errorf("installed %s but the scheduler didn't report in within 15s. Check %s", svc.file, svc.logPath)
 	}
 	from := ""
-	if running && old.label() != now.label() {
-		from = fmt.Sprintf(", was %s", old.label())
+	if running && old.Label() != now.Label() {
+		from = fmt.Sprintf(", was %s", old.Label())
 	}
-	fmt.Printf("installed %s\nbinary:    %s\nscheduler: %s running, pid %d%s\nlogs:      %s\n", svc.file, exe, now.label(), now.PID, from, svc.logPath)
-	if now.label() != fullVersion() {
-		fmt.Printf("note: the scheduler runs %s but this binary is %s; %s may point at another build\n", now.label(), fullVersion(), exe)
+	fmt.Printf("installed %s\nbinary:    %s\nscheduler: %s running, pid %d%s\nlogs:      %s\n", svc.file, exe, now.Label(), now.PID, from, svc.logPath)
+	if now.Label() != fullVersion() {
+		fmt.Printf("note: the scheduler runs %s but this binary is %s; %s may point at another build\n", now.Label(), fullVersion(), exe)
 	}
 	svc.tip()
 	return nil
@@ -204,7 +205,7 @@ func quiesce(force bool) (release func(), err error) {
 	if err != nil {
 		return func() {}, err
 	}
-	writeJSON(p, time.Now())
+	status.WriteJSON(p, time.Now())
 	release = func() { os.Remove(p) }
 	if force {
 		return release, nil
@@ -212,7 +213,7 @@ func quiesce(force bool) (release func(), err error) {
 	const limit = 10 * time.Minute
 	said := false
 	for deadline := time.Now().Add(limit); ; time.Sleep(time.Second) {
-		m, busy := currentPublishing(time.Now())
+		m, busy := status.Publishing(time.Now())
 		if !busy {
 			return release, nil
 		}
@@ -230,17 +231,17 @@ func quiesce(force bool) (release func(), err error) {
 // older than 15 minutes was left by an install that died.
 func installing() bool {
 	var at time.Time
-	return readJSON("install.json", &at) && time.Since(at) < 15*time.Minute
+	return status.ReadJSON("install.json", &at) && time.Since(at) < 15*time.Minute
 }
 
 // waitStarted waits for a scheduler other than oldPID to write its state.
-func waitStarted(oldPID int, timeout time.Duration) (daemonState, bool) {
+func waitStarted(oldPID int, timeout time.Duration) (status.State, bool) {
 	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
-		if s, ok := readDaemonState(); ok && s.PID != oldPID && pidAlive(s.PID) {
+		if s, ok := status.Daemon(); ok && s.PID != oldPID && status.PIDAlive(s.PID) {
 			return s, true
 		}
 	}
-	return daemonState{}, false
+	return status.State{}, false
 }
 
 // agentExe is the binary path the LaunchAgent should run.
@@ -362,7 +363,7 @@ func desktopNotify(title, msg string) {
 // after a post goes live would otherwise repeat that post every few seconds.
 func crashLoopGuard(store *queue.Store, now time.Time) {
 	const window, limit = 5 * time.Minute, 4 // 4 starts is 3 restarts
-	if plannedRestart(now) {
+	if status.PlannedRestart(now) {
 		log.Printf("planned restart, not counted by the crash loop guard")
 		return
 	}

@@ -15,6 +15,7 @@ import (
 	"charm.land/huh/v2"
 	"github.com/nkapila6/postr/internal/folder"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/status"
 	"github.com/nkapila6/postr/internal/youtube"
 )
 
@@ -52,7 +53,7 @@ func jobText(j *queue.Job, platform string) string {
 	case platform == "linkedin" && j.Spec.LinkedIn != nil:
 		return j.Spec.LinkedIn.Text
 	}
-	return jobLabel(j)
+	return status.JobLabel(j)
 }
 
 // jobActions is what can be done to a queued or finished post.
@@ -89,13 +90,13 @@ func (m *app) changeTime(j *queue.Job) tea.Cmd {
 	at := j.At.Local().Format("2006-01-02 15:04")
 	return m.showForm("Change time", scrMain, func() tea.Cmd {
 		t, _ := folder.ParseWhen(at, time.Now())
-		return m.queueEdit("moved to "+t.Format("Mon Jan 02 15:04")+": "+jobLabel(j), func(s *queue.Store) error {
+		return m.queueEdit("moved to "+t.Format("Mon Jan 02 15:04")+": "+status.JobLabel(j), func(s *queue.Store) error {
 			return s.Edit(j.ID, func(j *queue.Job) error {
 				j.At, j.NextTry = t, time.Time{}
 				return nil
 			})
 		})
-	}, huh.NewGroup(huh.NewInput().Title("Post at").Description(jobLabel(j)+"\n"+whenHelp).Value(&at).Validate(validWhen)))
+	}, huh.NewGroup(huh.NewInput().Title("Post at").Description(status.JobLabel(j)+"\n"+whenHelp).Value(&at).Validate(validWhen)))
 }
 
 // postAgain queues a copy of a post, for a post that went out or one you
@@ -108,7 +109,7 @@ func (m *app) postAgain(j *queue.Job) tea.Cmd {
 		spec.At = &t
 		facts := []string{m.fact("when", whenText(&t)), m.fact("to", strings.Join(spec.Targets, ", ")), m.fact("copy of", j.ID)}
 		return m.review(review{
-			title: "Queue again: " + jobLabel(j), facts: facts, body: jobText(j, spec.Targets[0]), spec: &spec, back: scrMain,
+			title: "Queue again: " + status.JobLabel(j), facts: facts, body: jobText(j, spec.Targets[0]), spec: &spec, back: scrMain,
 			edit: func() tea.Cmd { return m.postAgain(j) },
 			dry:  func(ctx context.Context) []check { return specChecks(ctx, &spec, &t) },
 			send: func() tea.Cmd {
@@ -116,7 +117,7 @@ func (m *app) postAgain(j *queue.Job) tea.Cmd {
 				return m.queueEdit(fmt.Sprintf("queued again for %s", t.Format("Mon Jan 02 15:04")), func(s *queue.Store) error { return s.Add(nj) })
 			},
 		})
-	}, huh.NewGroup(huh.NewInput().Title("Post at").Description(jobLabel(j)+"\n"+whenHelp).Value(&at).Validate(validWhen)))
+	}, huh.NewGroup(huh.NewInput().Title("Post at").Description(status.JobLabel(j)+"\n"+whenHelp).Value(&at).Validate(validWhen)))
 }
 
 // scheduler is daemonRunning, checked at most every 10 seconds: View runs on
@@ -126,8 +127,8 @@ func (m *app) scheduler() (bool, bool) {
 		m.schedOK, m.schedKnown = daemonRunning()
 		m.schedAt = time.Now()
 		m.schedLabel = ""
-		if st, ok := readDaemonState(); ok && m.schedOK && pidAlive(st.PID) {
-			m.schedLabel = st.label()
+		if st, ok := status.Daemon(); ok && m.schedOK && status.PIDAlive(st.PID) {
+			m.schedLabel = st.Label()
 		}
 	}
 	return m.schedOK, m.schedKnown
@@ -150,7 +151,7 @@ func (m *app) nextPost() string {
 	// View runs on every mouse move
 	if time.Since(m.postingAt) > 2*time.Second {
 		m.posting, m.postingAt = "", time.Now()
-		if p, ok := currentPublishing(time.Now()); ok {
+		if p, ok := status.Publishing(time.Now()); ok {
 			m.posting = p.What
 		}
 	}

@@ -315,7 +315,7 @@ func or(a, b string) string {
 	return b
 }
 
-func status(v youtube.Video) string {
+func videoStatus(v youtube.Video) string {
 	if v.Scheduled() {
 		if t, err := time.Parse(time.RFC3339, v.PublishAt); err == nil {
 			return "at " + t.Local().Format("Jan 02 15:04")
@@ -329,7 +329,7 @@ func printVideos(vids []youtube.Video) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tSTATUS\tLEN\tVIEWS\tTITLE")
 	for _, v := range vids {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\n", v.ID, status(v), clock(v.Seconds), v.Views, v.Title)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\n", v.ID, videoStatus(v), clock(v.Seconds), v.Views, v.Title)
 	}
 	return w.Flush()
 }
@@ -344,7 +344,7 @@ func clock(sec int) string {
 func describe(v youtube.Video) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n%s\n\n", v.Title, v.URL())
-	fmt.Fprintf(&b, "status    %s\n", status(v))
+	fmt.Fprintf(&b, "status    %s\n", videoStatus(v))
 	fmt.Fprintf(&b, "length    %s", clock(v.Seconds))
 	if v.Short() {
 		b.WriteString(" (Short length)")
