@@ -56,7 +56,7 @@ func screenshots(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	update(func(s *snap) { loadLocal(s); loadSched(s); loadSettings(s) })
+	update(func(s *snap) { loadLocal(s); loadSched(s); loadSettings(s); loadCaps(s) })
 	yt, ig, st, errs := loadNet(loadCtx, get().accts, false)
 	update(func(s *snap) { s.yt, s.ig, s.stats, s.netErr, s.netAt = yt, ig, st, errs, time.Now() })
 	for _, p := range pages {

@@ -68,6 +68,12 @@ func app(page *ui.Signal[string], rev *ui.Signal[int], live bool) func() {
 // pageBody is the current page.
 func pageBody(page *ui.Signal[string], rev *ui.Signal[int]) {
 	ui.DynamicOn(func() string { return fmt.Sprint(page.Get(), rev.Get()) }, func(string) {
+		if msg := get().cliOld; msg != "" {
+			ui.Row().Style(rowS, s.Gap(10), s.Padding(10, 14), s.Radius(10), s.Background(warnBg), s.BorderWidth(1), s.BorderColor(warn.Alpha(0.4))).Children(func() {
+				dot(warn, 8)
+				ui.Text(msg).Style(s.FontSize(12.5), s.TextColor(ink), s.Grow(1), s.Basis(0))
+			})
+		}
 		switch page.Peek() {
 		case "home":
 			homePage(page)
@@ -225,7 +231,7 @@ func startLoops(c *ui.Context, rev *ui.Signal[int]) {
 	uiCtx = c
 	bump := func() { c.Post(func() { rev.Set(rev.Peek() + 1) }) }
 	go func() {
-		update(func(s *snap) { loadLocal(s); loadSched(s); loadSettings(s) })
+		update(func(s *snap) { loadLocal(s); loadSched(s); loadSettings(s); loadCaps(s) })
 		bump()
 		refreshNet(rev, false)
 		last, n := fingerprint(), 0

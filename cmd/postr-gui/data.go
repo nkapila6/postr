@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -50,6 +51,7 @@ type snap struct {
 	daemonOK   bool
 	settings   []setting
 	settingErr string
+	cliOld     string // set when the postr found is too old for this window
 
 	yt         map[string][]youtube.Video
 	ig         map[string]feed.IGPosts
@@ -120,6 +122,22 @@ func postrBin() string {
 		}
 	}
 	return "postr"
+}
+
+// the postr commands this window runs
+var needCaps = []string{"drafts", "schedule"}
+
+func loadCaps(s *snap) {
+	bin := postrBin()
+	out, err := exec.Command(bin, "caps").Output()
+	have := strings.Fields(string(out))
+	for _, c := range needCaps {
+		if err != nil || !slices.Contains(have, c) {
+			s.cliOld = bin + " is older than this window, so moving and drafting posts won't work. Run postr update."
+			return
+		}
+	}
+	s.cliOld = ""
 }
 
 func loadSettings(s *snap) {

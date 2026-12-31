@@ -153,6 +153,10 @@ func dispatch(ctx context.Context, args []string) error {
 		return cmdDoctor(ctx)
 	case "gui":
 		return cmdGUI(rest)
+	case "caps":
+		// what this build can do, for postr-gui to check it isn't talking to an older postr
+		fmt.Println(strings.Join(caps, "\n"))
+		return nil
 	case "summary":
 		return cmdSummary()
 	case "li":
@@ -432,6 +436,8 @@ func printResults(j *queue.Job) {
 		}
 	}
 }
+
+var caps = []string{"drafts", "schedule"}
 
 // --- queue ---
 
