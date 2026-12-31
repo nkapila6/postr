@@ -78,26 +78,20 @@ func recentPosts(d snap, days int) []pst {
 }
 
 func homePage(page *ui.Signal[string]) {
-	d := get()
-	summaryRow(d)
-	if len(d.accts) > 0 {
-		ui.Row().Style(s.Gap(14), s.Align(s.Stretch), s.Wrap(true)).Children(func() {
-			for i, a := range d.accts {
-				// LinkedIn has no numbers to show here, like the TUI
-				if a.Platform != "linkedin" {
-					accountCard(d, a, acctPalette[i%len(acctPalette)])
-				}
-			}
-		})
+	homeLayout(get(), page)
+}
+
+func accountsRow(d snap) {
+	if len(d.accts) == 0 {
+		return
 	}
-	ui.Row().Style(s.Gap(14), s.Align(s.Stretch)).Children(func() {
-		viewsCard(d)
-		shareCard(d)
-	})
-	ui.Row().Style(s.Gap(14), s.Align(s.Stretch)).Children(func() {
-		upNextCard(d, page)
-		topCard(d)
-		daysCard(d)
+	ui.Row().Style(s.Gap(14), s.Align(s.Stretch), s.Wrap(true)).Children(func() {
+		for i, a := range d.accts {
+			// LinkedIn has no numbers to show here, like the TUI
+			if a.Platform != "linkedin" {
+				accountCard(d, a, acctPalette[i%len(acctPalette)])
+			}
+		}
 	})
 }
 
@@ -305,11 +299,11 @@ func accountCard(d snap, a accounts.Account, col s.Color) {
 // hiddenYT holds the YouTube accounts switched off in the views chart.
 var hiddenYT = ui.NewSignal("")
 
-func viewsCard(d snap) {
-	card(2.2, func() {
+func viewsBody(d snap, days int, h float32, head func()) {
+	{
 		ui.Dynamic(func() {
 			off := hiddenYT.Get()
-			cardHead("YouTube views, last 30 days", "click a name to hide it")
+			cardHeadX(fmt.Sprintf("YouTube views, last %d days", days), "click a name to hide it", head)
 			var ss []series
 			ui.Row().Style(rowS, s.Gap(6)).Children(func() {
 				for i, a := range d.accts {
@@ -320,7 +314,7 @@ func viewsCard(d snap) {
 					key := "|" + a.Name + "|"
 					hidden := strings.Contains(off, key)
 					if !hidden {
-						ss = append(ss, series{a.Name, ytViews(d, a.Name, 30), col})
+						ss = append(ss, series{a.Name, ytViews(d, a.Name, days), col})
 					}
 					fg, dc := ink, col
 					if hidden {
@@ -350,11 +344,11 @@ func viewsCard(d snap) {
 				case !d.netLoading:
 					msg = "No daily views yet"
 				}
-				ui.Box().Style(s.Height(130), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(msg).Style(small) })
+				ui.Box().Style(s.Height(h), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(msg).Style(small) })
 			} else {
-				hover{h: 130, n: 30, draw: stacked(ss, 30), label: "chart youtube views",
+				hover{h: h, n: days, draw: stacked(ss, days), label: "chart youtube views",
 					tip: func(i int) (string, []tipRow) {
-						day := time.Now().AddDate(0, 0, i-29).Format("Mon 2 Jan")
+						day := time.Now().AddDate(0, 0, i-(days-1)).Format("Mon 2 Jan")
 						var rows []tipRow
 						tot := 0.0
 						for k := len(ss) - 1; k >= 0; k-- {
@@ -365,7 +359,7 @@ func viewsCard(d snap) {
 						if len(ss) > 1 {
 							rows = append(rows, tipRow{label: "Total", value: short(int64(tot))})
 						}
-						if tot == 0 && i >= 27 {
+						if tot == 0 && i >= days-3 {
 							day += "  (YouTube lags ~2 days)"
 						}
 						return day, rows
@@ -373,14 +367,14 @@ func viewsCard(d snap) {
 			}
 			ui.Row().Style(rowS).Children(func() {
 				now := time.Now()
-				ui.Text(now.AddDate(0, 0, -29).Format("Jan 2")).Style(tiny)
+				ui.Text(now.AddDate(0, 0, -(days - 1)).Format("Jan 2")).Style(tiny)
 				ui.Spacer()
-				ui.Text(now.AddDate(0, 0, -15).Format("Jan 2")).Style(tiny)
+				ui.Text(now.AddDate(0, 0, -days/2).Format("Jan 2")).Style(tiny)
 				ui.Spacer()
 				ui.Text(now.Format("Jan 2")).Style(tiny)
 			})
 		})
-	})
+	}
 }
 
 // at reads vals[i], 0 past the end.
@@ -391,12 +385,12 @@ func at(vals []float64, i int) float64 {
 	return vals[i]
 }
 
-func shareCard(d snap) {
-	card(1, func() {
-		cardHead("Posts by account", "30 days")
+func shareBody(d snap, days int, size float32, head func()) {
+	{
+		cardHeadX("Posts by account", fmt.Sprintf("%d days", days), head)
 		per := map[string]int{}
 		total := 0
-		for _, p := range recentPosts(d, 30) {
+		for _, p := range recentPosts(d, days) {
 			per[p.platform+":"+p.account]++
 			total++
 		}
@@ -417,7 +411,7 @@ func shareCard(d snap) {
 			for _, r := range rows {
 				parts = append(parts, slice{float64(r.n), r.col})
 			}
-			hover{h: 140, w: 140, at: donutAt(parts), draw: donut(parts), label: "chart posts by account",
+			hover{h: size, w: size, at: donutAt(parts), draw: donut(parts), label: "chart posts by account",
 				overlay: func(i int) {
 					big, what := fmt.Sprint(total), "posts"
 					if i >= 0 && i < len(rows) {
@@ -430,7 +424,7 @@ func shareCard(d snap) {
 				}}.show()
 			ui.Column().Style(s.Gap(7), s.Grow(1)).Children(func() {
 				if total == 0 {
-					ui.Text("No posts in 30 days").Style(small)
+					ui.Text(fmt.Sprintf("No posts in %d days", days)).Style(small)
 				}
 				for _, r := range rows {
 					ui.Row().Style(rowS).Children(func() {
@@ -441,11 +435,11 @@ func shareCard(d snap) {
 				}
 			})
 		})
-	})
+	}
 }
 
-func upNextCard(d snap, page *ui.Signal[string]) {
-	card(1.25, func() {
+func upNextBody(d snap, page *ui.Signal[string], n0 int, head func()) {
+	{
 		w := waiting(d.jobs)
 		ui.Row().Style(rowS).Children(func() {
 			ui.Text("Up next").Style(h2)
@@ -453,10 +447,13 @@ func upNextCard(d snap, page *ui.Signal[string]) {
 			ui.Text(plural(w, "waiting", "waiting")).Style(small)
 			ui.Text("See all").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(brand), s.Cursor(s.CursorPointer)).
 				Focusable().OnClick(func() { page.Set("queue") })
+			if head != nil {
+				head()
+			}
 		})
 		n := 0
 		for _, j := range d.jobs {
-			if j.Status != queue.Pending || n == 5 {
+			if j.Status != queue.Pending || n == n0 {
 				continue
 			}
 			n++
@@ -465,12 +462,13 @@ func upNextCard(d snap, page *ui.Signal[string]) {
 		if n == 0 {
 			empty("Nothing queued. Schedule a folder with postr in a terminal.")
 		}
-	})
+	}
 }
 
 func jobRow(d snap, j *queue.Job, first bool) {
 	col := acctPalette[accountColor(d.accts, jobPlatform(j), jobAccount(j))]
-	ui.Row().Style(rowS, s.Gap(12), s.Padding(4, 0)).Children(func() {
+	ui.Row().Style(rowS, s.Gap(12), s.Padding(4, 6), s.Margin(0, -6), s.Radius(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(panel2))).
+		OnClick(func() { openJob.Set(j.ID) }).Tooltip("open, edit or reschedule").Children(func() {
 		ui.Column().Style(s.Width(52), s.Gap(1)).Children(func() {
 			ui.Text(j.At.Local().Format("Mon 2")).Style(s.FontSize(11), s.TextColor(sub))
 			ui.Text(j.At.Local().Format("15:04")).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(ink))
@@ -489,21 +487,21 @@ func jobRow(d snap, j *queue.Job, first bool) {
 	})
 }
 
-func topCard(d snap) {
-	card(1, func() {
-		cardHead("Top YouTube posts", "views, 30 days")
+func topBody(d snap, days, n int, head func()) {
+	{
+		cardHeadX("Top YouTube posts", fmt.Sprintf("views, %d days", days), head)
 		var yt []pst
-		for _, p := range recentPosts(d, 30) {
+		for _, p := range recentPosts(d, days) {
 			if p.platform == "youtube" {
 				yt = append(yt, p)
 			}
 		}
 		sort.Slice(yt, func(a, b int) bool { return yt[a].views > yt[b].views })
 		if len(yt) == 0 {
-			empty("No YouTube posts in 30 days")
+			empty(fmt.Sprintf("No YouTube posts in %d days", days))
 		}
 		for i, p := range yt {
-			if i == 5 {
+			if i == n {
 				break
 			}
 			col := acctPalette[accountColor(d.accts, "youtube", p.account)]
@@ -517,22 +515,22 @@ func topCard(d snap) {
 				ui.Box().Style(s.Height(5), s.Width(s.Fill)).Draw(meter(float64(p.views)/float64(max(yt[0].views, 1)), col))
 			})
 		}
-	})
+	}
 }
 
-func daysCard(d snap) {
-	card(1, func() {
-		cardHead("Posting days", "26 weeks")
+func daysBody(d snap, weeks int, h float32, head func()) {
+	{
+		cardHeadX("Posting days", fmt.Sprintf("%d weeks", weeks), head)
 		days := postDays(d.hist)
 		// columns are weeks starting Monday, the last one this week
 		now := time.Now().Local()
 		off := (int(now.Weekday()) + 6) % 7
-		start := time.Date(now.Year(), now.Month(), now.Day()-off-25*7, 0, 0, 0, 0, time.Local)
-		counts := make([]int, 26*7)
+		start := time.Date(now.Year(), now.Month(), now.Day()-off-(weeks-1)*7, 0, 0, 0, 0, time.Local)
+		counts := make([]int, weeks*7)
 		for i := range counts {
 			counts[i] = days[dayKey(start.AddDate(0, 0, i))]
 		}
-		hover{h: 118, at: heatAt(26), draw: heat(counts, 26), label: "chart posting days",
+		hover{h: h, at: heatAt(weeks), draw: heat(counts, weeks), label: "chart posting days",
 			tip: func(i int) (string, []tipRow) {
 				t := start.AddDate(0, 0, i)
 				if t.After(now) {
@@ -545,10 +543,11 @@ func daysCard(d snap) {
 			},
 			click: func(i int) {
 				calMonth.Set(start.AddDate(0, 0, i).Format("2006-01"))
+				zoom.Set("")
 				goPage("calendar")
 			}}.show()
 		run, best, cur := 0, 0, 0
-		for i := 0; i <= 26*7-7+off; i++ {
+		for i := 0; i <= weeks*7-7+off; i++ {
 			if counts[i] > 0 {
 				cur++
 				best = max(best, cur)
@@ -557,9 +556,9 @@ func daysCard(d snap) {
 			}
 		}
 		run = cur
-		if counts[26*7-7+off] == 0 && run == 0 && 26*7-8+off >= 0 {
+		if counts[weeks*7-7+off] == 0 && run == 0 && weeks*7-8+off >= 0 {
 			// today not posted yet: yesterday's run still counts
-			for i := 26*7 - 8 + off; i >= 0 && counts[i] > 0; i-- {
+			for i := weeks*7 - 8 + off; i >= 0 && counts[i] > 0; i-- {
 				run++
 			}
 		}
@@ -570,5 +569,5 @@ func daysCard(d snap) {
 			ui.Text("Best").Style(small)
 			ui.Text(plural(best, "day", "days")).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(ink))
 		})
-	})
+	}
 }

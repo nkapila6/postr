@@ -57,11 +57,17 @@ func chip(text string, fg, bgc s.Color) {
 	ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(fg), s.Background(bgc), s.Padding(2, 7), s.Radius(6), s.NoWrap(true))
 }
 
-func cardHead(title, note string) {
+func cardHead(title, note string) { cardHeadX(title, note, nil) }
+
+// cardHeadX ends with extra, the Home layout's buttons.
+func cardHeadX(title, note string, extra func()) {
 	ui.Row().Style(rowS).Children(func() {
 		ui.Text(title).Style(h2)
 		ui.Spacer()
 		ui.Text(note).Style(small)
+		if extra != nil {
+			extra()
+		}
 	})
 }
 
@@ -98,4 +104,6 @@ var (
 	icRefresh = svg(`<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>`)
 	icLeft    = svg(`<path d="M15 6l-6 6 6 6"/>`)
 	icRight   = svg(`<path d="M9 6l6 6-6 6"/>`)
+	icExpand  = svg(`<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>`)
+	icGrip    = svg(`<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>`)
 )

@@ -145,7 +145,34 @@ func actionShots(dir string) error {
 	tt.Close()
 	calDay.Set("")
 	calMonth.Set(time.Now().Format("2006-01"))
-	return err
+	if err != nil {
+		return err
+	}
+	// Home in edit mode, then with the views chart enlarged
+	for _, st := range []struct {
+		name string
+		set  func()
+	}{
+		{"home-edit", func() { homeEdit.Set(true) }},
+		{"home-zoom", func() { homeEdit.Set(false); zoomN.Set(2); zoom.Set("views") }},
+		{"home-zoom-days", func() { zoomN.Set(2); zoom.Set("days") }},
+	} {
+		page = ui.NewSignal("home")
+		tt = ui.NewTesterWith(app(page, ui.NewSignal(0), false), 1440, 1100, ui.TesterOptions{Dark: true})
+		tt.SetScale(2)
+		tt.Frame()
+		st.set()
+		tt.Frame()
+		tt.Frame()
+		err = savePNG(tt, filepath.Join(dir, st.name+".png"))
+		tt.Close()
+		zoom.Set("")
+		homeEdit.Set(false)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // hoverShots draws Home with the pointer over each chart, to check the tips.
