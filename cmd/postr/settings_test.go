@@ -3,7 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/nkapila6/postr/internal/tunnel"
 )
 
 func TestSettingPrecedence(t *testing.T) {
@@ -77,5 +80,43 @@ func TestEveryChoices(t *testing.T) {
 		if d.check(bad) == nil {
 			t.Errorf("%s should be refused", bad)
 		}
+	}
+}
+
+func TestValidTunnels(t *testing.T) {
+	for _, v := range []string{"devtunnel,cloudflared", "cloudflared,devtunnel", "devtunnel", "cloudflared", "devtunnel, cloudflared"} {
+		if err := validTunnels(v); err != nil {
+			t.Errorf("%q: %v", v, err)
+		}
+	}
+	for _, v := range []string{"", "pinggy", "devtunnel,", "devtunnel,devtunnel", "devtunnel,ngrok"} {
+		if err := validTunnels(v); err == nil {
+			t.Errorf("%q: want an error", v)
+		}
+	}
+	// every preset in the Settings tab has to pass its own check
+	d, _ := settingFor("tunnels")
+	for _, c := range d.choices {
+		if err := validTunnels(c); err != nil {
+			t.Errorf("choice %q: %v", c, err)
+		}
+	}
+}
+
+func TestTunnelSettingReachesOrder(t *testing.T) {
+	t.Setenv("POSTR_HOME", t.TempDir())
+	t.Setenv("POSTR_TUNNELS", "")
+	if got := strings.Join(tunnel.Order(), ","); got != "devtunnel,cloudflared" {
+		t.Fatalf("default order = %s", got)
+	}
+	if err := saveSetting("tunnels", "cloudflared"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(tunnel.Order(), ","); got != "cloudflared" {
+		t.Fatalf("saved order = %s", got)
+	}
+	t.Setenv("POSTR_TUNNELS", "cloudflared,devtunnel")
+	if got := strings.Join(tunnel.Order(), ","); got != "cloudflared,devtunnel" {
+		t.Fatalf("env order = %s", got)
 	}
 }

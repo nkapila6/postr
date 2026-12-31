@@ -170,7 +170,7 @@ Tokens go in the macOS Keychain.
 | LinkedIn profile | app with *Share on LinkedIn* and *Sign In with OpenID Connect*, redirect `http://localhost:8723/callback`, `POSTR_LINKEDIN_CLIENT_ID` / `_SECRET` | `postr auth linkedin --account me` |
 | LinkedIn page | a second app with the Community Management API (LinkedIn reviews it), `POSTR_LINKEDIN_ORG_*` | `postr auth linkedin --org` |
 
-- Instagram pulls media from a URL. When direct upload can't take a file, postr serves it through a short-lived Cloudflare quick tunnel, so install `cloudflared` (no account needed).
+- Instagram pulls media from a URL. When direct upload can't take a file, postr serves it through a short-lived tunnel, see [Tunnels](#tunnels).
 - LinkedIn logins last 60 days, postr warns before they run out.
 - YouTube logins from before watch time was added don't have the analytics permission. Log in again (Accounts, then the account, then re-login) to get it.
 - Instagram views, reach and saves need `instagram_business_manage_insights` on the token. Without it postr shows likes and comments only.
@@ -221,6 +221,7 @@ They're saved in `~/.config/postr/settings.json`. Where a setting has an environ
 | `keys` | | `shown` opens postr with the keys panel up; `?` toggles it either way |
 | `start` | | `live` opens postr out of dry run; `D` switches either way |
 | `every` | | how often the scheduler checks the queue: `15s` up to `1h`, `30s` by default. A post can go out up to this late. In the app the scheduler restarts once, when you leave Settings |
+| `tunnels` | `POSTR_TUNNELS` | which tunnels Instagram media goes through, tried left to right until one works: `devtunnel,cloudflared` (default), `cloudflared,devtunnel`, `devtunnel` or `cloudflared` |
 
 **Webhook.** Set it and you hear about a failed or held post away from your desk. Setting it sends a test message.
 
@@ -232,6 +233,22 @@ postr config set webhook off
 An ntfy URL gets plain text with a title, which reads well as a phone notification. Anything else gets JSON: `title`, `message`, `host`, `time`, plus the whole text under `text` and `content`, which is what Slack and Discord webhooks read, so those work as they are. Your own endpoint can use whichever fields it likes. "Posting" and "scheduler started" aren't sent; they'd fire on every post and restart. A webhook URL is effectively a password (anyone with it can post to your channel or topic), so `postr config` shows it masked; `POSTR_WEBHOOK` keeps it out of the file.
 
 `POSTR_HOME` moves postr's files, default `~/.config/postr`.
+
+### Tunnels
+
+Instagram won't take a file, only a public URL it downloads from. Reels try a direct upload first; photos, carousels and any reel that upload refuses get served from your Mac through a tunnel that lives only until Instagram has the file. Each file sits behind a random path.
+
+| Tunnel | Setup | Notes |
+|---|---|---|
+| `devtunnel` (Microsoft Dev Tunnels, what VS Code's port forwarding uses) | `brew install --cask devtunnel`, then `devtunnel user login -g` once | Fast (a 50 MB file in about 5 seconds when tested) and reachable straight away. 5 GB a month on the free tier. Temporary tunnels are deleted when postr closes them |
+| `cloudflared` (Cloudflare quick tunnel) | `brew install cloudflared` | No account. Since December 2026 a new tunnel's address can take a few minutes to appear, so postr waits up to 10 minutes for it |
+
+postr tries them in the order of the `tunnels` setting and moves on when one doesn't come up. `postr doctor` (and the scheduler's morning check) tells you when one isn't installed or devtunnel's login has lapsed.
+
+```sh
+postr config set tunnels cloudflared,devtunnel   # Cloudflare first
+postr config set tunnels devtunnel               # only Dev Tunnels
+```
 
 ## Limits
 

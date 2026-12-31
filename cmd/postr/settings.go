@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nkapila6/postr/internal/config"
+	"github.com/nkapila6/postr/internal/tunnel"
 )
 
 type settingDef struct {
@@ -39,6 +40,29 @@ var settingDefs = []settingDef{
 		choices: []string{"off"}, valid: validWebhook},
 	{key: "every", help: "how often the scheduler checks the queue", choices: []string{"30s", "1m", "5m", "15m", "30m", "1h", "15s"},
 		valid: validEvery, restart: true},
+	{key: "tunnels", env: "POSTR_TUNNELS", help: "where Instagram gets a temporary public link for media, tried left to right until one works",
+		choices: []string{"devtunnel,cloudflared", "cloudflared,devtunnel", "devtunnel", "cloudflared"}, valid: validTunnels},
+}
+
+func validTunnels(v string) error {
+	seen := map[string]bool{}
+	for _, n := range strings.Split(v, ",") {
+		n = strings.TrimSpace(n)
+		if !slices.Contains(tunnel.Names, n) {
+			return fmt.Errorf("%q isn't a tunnel; use %s, comma-separated, in the order to try them", n, strings.Join(tunnel.Names, ", "))
+		}
+		if seen[n] {
+			return fmt.Errorf("%s is listed twice", n)
+		}
+		seen[n] = true
+	}
+	return nil
+}
+
+// the tunnel package asks for the order on every upload, so a change in the
+// app reaches a running scheduler without a restart
+func init() {
+	tunnel.Order = func() []string { return strings.Split(settingValue("tunnels"), ",") }
 }
 
 func validEvery(v string) error {

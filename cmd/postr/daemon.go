@@ -305,7 +305,7 @@ func agentPlist(exe, logPath string) []byte {
 }
 
 // agentPath builds the daemon's PATH. launchd's default has no Homebrew dirs, so
-// cloudflared isn't found. Copying the shell's whole PATH would freeze whatever
+// cloudflared and devtunnel aren't found. Copying the shell's whole PATH would freeze whatever
 // junk is in it, so take the dirs the tools live in now plus the usual prefixes.
 func agentPath() string {
 	var dirs []string
@@ -316,7 +316,7 @@ func agentPath() string {
 			dirs = append(dirs, d)
 		}
 	}
-	for _, tool := range []string{"cloudflared", "ffmpeg"} {
+	for _, tool := range []string{"cloudflared", "devtunnel", "ffmpeg"} {
 		if p, err := exec.LookPath(tool); err == nil {
 			if abs, err := filepath.Abs(p); err == nil {
 				add(filepath.Dir(abs))

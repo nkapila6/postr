@@ -11,6 +11,7 @@ import (
 
 	"github.com/nkapila6/postr/internal/history"
 	"github.com/nkapila6/postr/internal/queue"
+	"github.com/nkapila6/postr/internal/tunnel"
 )
 
 // doctorChecks looks over the whole setup. online also tries every login
@@ -40,15 +41,18 @@ func doctorChecks(ctx context.Context, online bool) []check {
 	case known:
 		out = append(out, bad("scheduler is off: postr daemon install"))
 	}
-	for _, tool := range []struct{ name, why string }{
-		{"cloudflared", "Instagram uploads fall back to it when direct upload isn't available"},
-		{"ffmpeg", "pictures for queued videos in the app"},
-	} {
-		if _, err := exec.LookPath(tool.name); err == nil {
-			out = append(out, ok("%s found", tool.name))
+	// Instagram media goes through these when direct upload isn't available
+	for _, name := range strings.Split(settingValue("tunnels"), ",") {
+		if err := tunnel.Check(name); err != nil {
+			out = append(out, warn("tunnel %s: %v", name, err))
 		} else {
-			out = append(out, warn("%s not installed: %s", tool.name, tool.why))
+			out = append(out, ok("tunnel %s ready", name))
 		}
+	}
+	if _, err := exec.LookPath("ffmpeg"); err == nil {
+		out = append(out, ok("ffmpeg found"))
+	} else {
+		out = append(out, warn("ffmpeg not installed: pictures for queued videos in the app"))
 	}
 
 	store, err := queue.Open()
