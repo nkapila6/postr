@@ -116,6 +116,25 @@ func slots(size string) int {
 	return 1
 }
 
+// packRows puts the visible blocks into rows of three slots, in order.
+func packRows(bs []block) [][]block {
+	var rows [][]block
+	used := 3
+	for _, b := range bs {
+		if b.Hidden {
+			continue
+		}
+		n := slots(b.Size)
+		if used+n > 3 {
+			rows = append(rows, nil)
+			used = 0
+		}
+		rows[len(rows)-1] = append(rows[len(rows)-1], b)
+		used += n
+	}
+	return rows
+}
+
 // dragBlock is a Home block being moved in edit mode.
 type dragBlock struct{ id string }
 
@@ -154,22 +173,7 @@ func homeLayout(d snap, page *ui.Signal[string]) {
 					Label("Edit layout").Focusable().OnClick(func() { homeEdit.Set(true) })
 			}
 		})
-		// pack the visible blocks into rows of three slots
-		var rows [][]block
-		used := 3
-		for _, b := range layout {
-			if b.Hidden {
-				continue
-			}
-			n := slots(b.Size)
-			if used+n > 3 {
-				rows = append(rows, nil)
-				used = 0
-			}
-			rows[len(rows)-1] = append(rows[len(rows)-1], b)
-			used += n
-		}
-		for _, row := range rows {
+		for _, row := range packRows(layout) {
 			ui.Row().Style(s.Gap(14), s.Align(s.Stretch)).Children(func() {
 				for _, b := range row {
 					drawBlock(d, page, b, editing)
