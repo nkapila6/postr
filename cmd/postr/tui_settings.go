@@ -24,16 +24,22 @@ func (m *app) viewSettings(mw, mh int) string {
 		if d.key == "webhook" {
 			v = maskURL(v) // the path is the secret
 		}
-		rows[i] = []string{d.key, v, where, d.help}
+		sec := ""
+		if i == 0 || settingDefs[i-1].section != d.section {
+			sec = strings.ToUpper(d.section)
+		}
+		rows[i] = []string{sec, d.key, v, where, d.help}
 	}
-	table := m.rowsView([]string{"SETTING", "VALUE", "FROM", "WHAT IT DOES"}, rows, mw, mh-6,
+	table := m.rowsView([]string{"", "SETTING", "VALUE", "FROM", "WHAT IT DOES"}, rows, mw, mh-6,
 		func(r, c int) color.Color {
 			switch {
-			case c == 1:
+			case c == 0:
+				return m.st.mutedC
+			case c == 2:
 				return m.st.accentC
-			case c == 2 && from[r] == "env":
+			case c == 3 && from[r] == "env":
 				return m.st.warnC
-			case c == 2 || c == 3:
+			case c == 3 || c == 4:
 				return m.st.mutedC
 			}
 			return nil

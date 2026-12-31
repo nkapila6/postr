@@ -20,6 +20,7 @@ import (
 )
 
 type settingDef struct {
+	section        string // where it's listed: Terminal app, Window, Scheduler, Posting
 	key, env, help string
 	choices        []string // the first is the default
 	// valid accepts values outside choices, for free-form settings
@@ -29,21 +30,21 @@ type settingDef struct {
 }
 
 var settingDefs = []settingDef{
-	{key: "theme", env: "POSTR_THEME", help: "colours", choices: themeOrder},
-	{key: "charts", env: "POSTR_CHARTS", help: "how charts are drawn; blocks or ascii for fonts that draw braille badly",
+	{section: "Terminal app", key: "theme", env: "POSTR_THEME", help: "colours", choices: themeOrder},
+	{section: "Terminal app", key: "charts", env: "POSTR_CHARTS", help: "how charts are drawn; blocks or ascii for fonts that draw braille badly",
 		choices: []string{"braille", "blocks", "ascii"}},
-	{key: "images", env: "POSTR_IMAGES", help: "thumbnails: auto picks kitty graphics in kitty and Ghostty",
+	{section: "Terminal app", key: "images", env: "POSTR_IMAGES", help: "thumbnails: auto picks kitty graphics in kitty and Ghostty",
 		choices: []string{"auto", "kitty", "blocks", "off"}},
-	{key: "notify", env: "POSTR_NOTIFY", help: "desktop notifications from the scheduler", choices: []string{"on", "off"}},
-	{key: "keys", help: "the keys panel when postr opens; ? toggles it", choices: []string{"hidden", "shown"}},
-	{key: "start", help: "the mode postr opens in; D switches", choices: []string{"dry-run", "live"}},
-	{key: "layout", env: "POSTR_LAYOUT", help: "the window's frame: sidebar, a bar across the top, a slim icon rail, or a soft sidebar",
+	{section: "Terminal app", key: "keys", help: "the keys panel when postr opens; ? toggles it", choices: []string{"hidden", "shown"}},
+	{section: "Terminal app", key: "start", help: "the mode postr opens in; D switches", choices: []string{"dry-run", "live"}},
+	{section: "Window", key: "layout", env: "POSTR_LAYOUT", help: "the window's frame: sidebar, a bar across the top, a slim icon rail, or a soft sidebar",
 		choices: []string{"sidebar", "top", "rail", "side"}},
-	{key: "webhook", env: "POSTR_WEBHOOK", help: "a URL that gets posted, failed and held notices too: ntfy, Slack, Discord or your own",
-		choices: []string{"off"}, valid: validWebhook},
-	{key: "every", help: "how often the scheduler checks the queue", choices: []string{"30s", "1m", "5m", "15m", "30m", "1h", "15s"},
+	{section: "Scheduler", key: "every", help: "how often the scheduler checks the queue", choices: []string{"30s", "1m", "5m", "15m", "30m", "1h", "15s"},
 		valid: validEvery, restart: true},
-	{key: "tunnels", env: "POSTR_TUNNELS", help: "where Instagram gets a temporary public link for media, tried left to right until one works",
+	{section: "Scheduler", key: "notify", env: "POSTR_NOTIFY", help: "desktop notifications from the scheduler", choices: []string{"on", "off"}},
+	{section: "Scheduler", key: "webhook", env: "POSTR_WEBHOOK", help: "a URL that gets posted, failed and held notices too: ntfy, Slack, Discord or your own",
+		choices: []string{"off"}, valid: validWebhook},
+	{section: "Posting", key: "tunnels", env: "POSTR_TUNNELS", help: "where Instagram gets a temporary public link for media, tried left to right until one works",
 		choices: []string{"devtunnel,cloudflared", "cloudflared,devtunnel", "devtunnel", "cloudflared"}, valid: validTunnels},
 }
 
@@ -203,6 +204,7 @@ type configJSON struct {
 	Help    string   `json:"help"`
 	Choices []string `json:"choices"`
 	Free    bool     `json:"free,omitempty"` // takes values outside choices
+	Section string   `json:"section"`
 }
 
 func cmdConfig(args []string) error {
@@ -213,12 +215,20 @@ func cmdConfig(args []string) error {
 			if d.key == "webhook" {
 				v = maskURL(v)
 			}
-			out = append(out, configJSON{d.key, v, from, d.env, d.help, d.choices, d.valid != nil})
+			out = append(out, configJSON{d.key, v, from, d.env, d.help, d.choices, d.valid != nil, d.section})
 		}
 		return json.NewEncoder(os.Stdout).Encode(out)
 	}
 	if len(args) == 0 {
+		last := ""
 		for _, d := range settingDefs {
+			if d.section != last {
+				if last != "" {
+					fmt.Println()
+				}
+				fmt.Println(strings.ToLower(d.section))
+				last = d.section
+			}
 			v, from := setting(d.key)
 			note := ""
 			switch from {
@@ -230,7 +240,7 @@ func cmdConfig(args []string) error {
 			if d.key == "webhook" {
 				v = maskURL(v)
 			}
-			fmt.Printf("%-7s %-9s%s\n", d.key, v, note)
+			fmt.Printf("  %-7s %-9s%s\n", d.key, v, note)
 		}
 		return nil
 	}

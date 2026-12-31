@@ -34,6 +34,7 @@ type setting struct {
 	Help    string   `json:"help"`
 	Choices []string `json:"choices"`
 	Free    bool     `json:"free"`
+	Section string   `json:"section"`
 }
 
 type snap struct {
