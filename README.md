@@ -117,8 +117,10 @@ Charts are drawn with [tuios plot](https://tuios.dev/docs/libraries/plot) in you
 | ctrl+z | undo the last queue change |
 
 **Queue**
-- shows everything coming up, including YouTube's scheduled videos (read-only, enter opens them to reschedule)
-- `c` change time, `t` retry, `p` post again, `x` cancel
+- shows everything coming up, including YouTube's scheduled videos (read-only, enter opens them to reschedule), then drafts, then what's done
+- `a` filters by account, `s` by state (waiting, drafts, needs you, posted)
+- `c` change time, `t` retry, `p` post again, `x` cancel, `e` moves a post to drafts or back on the schedule
+- enter opens a post: change its time, edit its text, move it to drafts, duplicate it as a draft
 - space marks posts, `*` marks all of one account's, `m` moves them by `1d`, `-12h`...
 - `A` lines posts up with the same clip on another platform
 - `P` pauses an account, nothing of it goes out until you resume
@@ -136,17 +138,23 @@ The first `postr gui` also makes it a normal app: `~/Applications/postr.app` on 
 It shows the same things as the terminal app, from the same files and logins, so there's nothing to log in to again:
 
 - **Home**: queue, logins, posts this week, every account's numbers with a sparkline, YouTube views by day, posts by account, up next, top posts, posting days
-- **Queue**: what's waiting by day, what failed or got held (Retry, Post anyway), Cancel with a second click to confirm
-- **Calendar**: a month of posted and queued posts
+- **Queue**: what's waiting by day, drafts, what failed or got held (Retry, Post anyway). Filter by state, account or platform, or search. Click a post to change its time, text or account, move it to drafts, duplicate or remove it. Tick a few to move them all by `1d`, send them to drafts or remove them
+- **Calendar**: a month of posted and queued posts. Drag a post onto another day to move it (it keeps its time of day), or drag a draft from the tray to schedule it. Click a day for its full list, a post to open it
 - **Accounts**: login state, queued count, last post, pause and resume an account
 - **Settings**: the same settings as `postr config`, written through it
 
 ![Queue](assets/gui-queue.png)
-![Calendar](assets/gui-calendar.png)
+![A post open for editing](assets/gui-post.png)
+![Calendar, with a day open](assets/gui-calendar.png)
 
 The charts answer back: hover a day, a slice or a point for its numbers, click a name in the views legend to hide that account, click a posting day to open that month, click a top post to open it.
 
 ![Hovering a day in the views chart](assets/gui-hover.png)
+
+Home is yours to arrange: **Edit layout** lets you drag blocks around by their handle, make one small, large or full width, or hide it. That's kept in `~/.config/postr/gui.json`. The arrow at a chart's corner opens it big, with a range (7, 14 or 28 days of views, up to 90 days of posts, a year of posting days).
+
+![Editing Home's layout](assets/gui-home-edit.png)
+![The views chart enlarged](assets/gui-zoom.png)
 
 ### Layouts
 
@@ -164,7 +172,7 @@ Pick the window's frame in Settings (window or TUI), or with `postr config set l
 
 ![Soft sidebar layout](assets/gui-layout-side.png)
 
-The window never posts. The scheduler does, as always; the window reads the state files every couple of seconds, so a post going out, failing or finishing shows up on its own. Its edits (retry, cancel, pause) go through the same locked queue file as the CLI. Numbers from the platforms load in the background, are cached like the terminal app's, and refresh every 15 minutes or when you hit Refresh.
+The window never posts. The scheduler does, as always; the window reads the state files every couple of seconds, so a post going out, failing or finishing shows up on its own. Its edits go through the same locked queue file as the CLI, and anything that changes a post's time runs `postr queue schedule` or `postr queue draft`, so YouTube hears about it the same way. Numbers from the platforms load in the background, are cached like the terminal app's, and refresh every 15 minutes or when you hit Refresh.
 
 It comes with the Homebrew formula and the curl script, and `postr update` keeps it in step with `postr`. With `go install`, add `go install github.com/nkapila6/postr/cmd/postr-gui@latest` too. `postr-gui -shot DIR` draws every page to PNGs without opening a window, which is how the screenshots here are made.
 
@@ -252,6 +260,9 @@ postr yt upload clip.mp4 --title "..." --at "tomorrow 18:00"
 postr queue move --account ig:podcast --after "dec 20" --by 1d
 postr queue align ig:podcast --to yt:podcast
 postr queue pause ig:podcast            # resume ig:podcast --shift
+postr post spec.json --draft            # saved, never posted until you schedule it
+postr queue draft ID                    # take a post off the schedule
+postr queue schedule ID "fri 18:00"     # a draft (or any post) back on, at that time
 postr doctor
 postr summary
 postr backup export ~/postr.backup
@@ -261,6 +272,8 @@ postr update                            # --force for a release rebuilt under th
 `postr update` updates the way you installed: through Homebrew, or for the curl script by downloading the release and checking its checksum. Then it runs `postr daemon install` with the new build. Already on the latest, it says so and restarts nothing. A broken Homebrew tap elsewhere doesn't stop it, it warns and upgrades with what brew already has. A reinstall holds new posts, waits for one that's going out to finish, refuses to swap in an older build (`--force` to do it anyway), and checks the new scheduler came up. Its restart doesn't count toward the crash guard, which pauses accounts when the scheduler restarts 3 times in 5 minutes.
 
 **The scheduler** is a launchd agent on macOS and a systemd user service on Linux (`~/.config/systemd/user/postr.service`). Both restart it if it dies and start it at login. Logs go to `~/Library/Logs/postr.log` or `~/.local/state/postr/postr.log`. On Linux a user service stops when you log out, unless you run `loginctl enable-linger $USER` once; on a server that's what you want.
+
+**Drafts** sit in the queue with the status `draft`. The scheduler skips them, older builds included, since it only looks at waiting posts. When a post already uploaded to YouTube (postr uploads early and lets YouTube release it) moves or becomes a draft, postr changes its release time on YouTube too, or takes the release away so it stays private. One that's already public stays public.
 
 `postr help` has the rest. Add `-a NAME` when a platform has more than one account.
 
@@ -276,19 +289,20 @@ postr config set theme nkapila
 postr config reset theme
 ```
 
-They're saved in `~/.config/postr/settings.json`. Where a setting has an environment variable, the variable wins over the file.
+They're saved in `~/.config/postr/settings.json`. Where a setting has an environment variable, the variable wins over the file. The TUI, the window and `postr config` group them the same way:
 
-| Setting | Variable | Does |
-|---|---|---|
-| `theme` | `POSTR_THEME` | `default`, `catppuccin`, `gruvbox`, `nord`, `mono`, `nkapila` (the docs site's colours) |
-| `charts` | `POSTR_CHARTS` | `braille` (default), `blocks` or `ascii`, for fonts that draw braille badly |
-| `images` | `POSTR_IMAGES` | `auto`, `kitty`, `blocks` or `off` (auto gives kitty and Ghostty real images) |
-| `notify` | `POSTR_NOTIFY` | `off` mutes desktop notifications |
-| `webhook` | `POSTR_WEBHOOK` | a URL that also gets the scheduler's notices: posted, failed, held, logins that need you |
-| `keys` | | `shown` opens postr with the keys panel up; `?` toggles it either way |
-| `start` | | `live` opens the app with sending live instead of preview; `D` switches either way |
-| `every` | | how often the scheduler checks the queue: `15s` up to `1h`, `30s` by default. A post can go out up to this late. In the app the scheduler restarts once, when you leave Settings |
-| `tunnels` | `POSTR_TUNNELS` | which tunnels Instagram media goes through, tried left to right until one works: `devtunnel,cloudflared` (default), `cloudflared,devtunnel`, `devtunnel` or `cloudflared` |
+| Section | Setting | Variable | Does |
+|---|---|---|---|
+| Window | `layout` | `POSTR_LAYOUT` | the window's frame: `sidebar`, `top`, `rail` or `side` (see Layouts) |
+| Terminal app | `theme` | `POSTR_THEME` | `default`, `catppuccin`, `gruvbox`, `nord`, `mono`, `nkapila` (the docs site's colours) |
+| | `charts` | `POSTR_CHARTS` | `braille` (default), `blocks` or `ascii`, for fonts that draw braille badly |
+| | `images` | `POSTR_IMAGES` | `auto`, `kitty`, `blocks` or `off` (auto gives kitty and Ghostty real images) |
+| | `keys` | | `shown` opens postr with the keys panel up; `?` toggles it either way |
+| | `start` | | `live` opens the app with sending live instead of preview; `D` switches either way |
+| Scheduler | `every` | | how often the scheduler checks the queue: `15s` up to `1h`, `30s` by default. A post can go out up to this late. In the app the scheduler restarts once, when you leave Settings |
+| | `notify` | `POSTR_NOTIFY` | `off` mutes desktop notifications |
+| | `webhook` | `POSTR_WEBHOOK` | a URL that also gets the scheduler's notices: posted, failed, held, logins that need you |
+| Posting | `tunnels` | `POSTR_TUNNELS` | which tunnels Instagram media goes through, tried left to right until one works: `devtunnel,cloudflared` (default), `cloudflared,devtunnel`, `devtunnel` or `cloudflared` |
 
 **Webhook.** Set it and you hear about a failed or held post away from your desk. Setting it sends a test message.
 
