@@ -343,7 +343,7 @@ func clock(sec int) string {
 
 func describe(v youtube.Video) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\nhttps://youtu.be/%s\n\n", v.Title, v.ID)
+	fmt.Fprintf(&b, "%s\n%s\n\n", v.Title, v.URL())
 	fmt.Fprintf(&b, "status    %s\n", status(v))
 	fmt.Fprintf(&b, "length    %s", clock(v.Seconds))
 	if v.Short() {

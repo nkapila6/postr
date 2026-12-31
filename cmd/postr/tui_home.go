@@ -210,7 +210,7 @@ func (m *app) timeline() []tlItem {
 	for acc, vids := range m.ytVids {
 		for _, v := range vids {
 			v, acc := v, acc
-			it := tlItem{platform: "youtube", account: acc, title: v.Title, url: "https://youtu.be/" + v.ID, thumb: v.Thumbnail,
+			it := tlItem{platform: "youtube", account: acc, title: v.Title, url: v.URL(), thumb: v.Thumbnail,
 				stats: fmt.Sprintf("%d views", v.Views), state: v.Privacy, score: int(v.Views)}
 			if v.Scheduled() {
 				it.state = "scheduled"

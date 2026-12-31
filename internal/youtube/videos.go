@@ -104,6 +104,16 @@ func (v Video) Scheduled() bool { return v.Privacy == "private" && v.PublishAt !
 // Short is a guess from duration alone: the API doesn't say whether YouTube counts it as a Short.
 func (v Video) Short() bool { return v.Seconds > 0 && v.Seconds <= 180 }
 
+// URL opens a Short in the Shorts player: youtu.be links to Shorts can show
+// "video unavailable". A /shorts/ link to a normal video redirects to
+// /watch, so guessing Short wrong is harmless.
+func (v Video) URL() string {
+	if v.Short() {
+		return "https://www.youtube.com/shorts/" + v.ID
+	}
+	return "https://youtu.be/" + v.ID
+}
+
 // List returns the channel's most recent uploads.
 func (c *Client) List(ctx context.Context, n int) ([]Video, error) {
 	// uploads live in a hidden playlist; search.list would cost 100 quota units instead of 1

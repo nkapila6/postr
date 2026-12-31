@@ -306,7 +306,7 @@ func (m *app) updateYT(msg tea.Msg) (tea.Model, tea.Cmd) {
 // openVideo shows one video with everything you can do to it.
 func (m *app) openVideo(v youtube.Video) {
 	m.video = v
-	facts := []string{videoDelegate{st: &m.st}.badge(v) + " " + m.st.muted.Render("https://youtu.be/"+v.ID)}
+	facts := []string{videoDelegate{st: &m.st}.badge(v) + " " + m.st.muted.Render(v.URL())}
 	line := fmt.Sprintf("%s long   %d views   %d likes   %d comments", clock(v.Seconds), v.Views, v.Likes, v.Comments)
 	if n, ok := m.astats.Subs[v.ID]; ok {
 		line += fmt.Sprintf("   %s subscribers", signed(n))

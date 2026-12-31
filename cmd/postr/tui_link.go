@@ -36,7 +36,7 @@ func (m *app) selectedURL() string {
 		}
 	case tabYT:
 		if v, ok := m.vlist.SelectedItem().(videoItem); ok {
-			return "https://youtu.be/" + v.v.ID
+			return v.v.URL()
 		}
 	case tabIG:
 		a, ok := m.curAcct("instagram")
@@ -65,7 +65,7 @@ func (m *app) selectedURL() string {
 	case tabQueue:
 		if rows := m.queueRows(); i < len(rows) {
 			if rows[i].vid != nil {
-				return "https://youtu.be/" + rows[i].vid.ID
+				return rows[i].vid.URL()
 			}
 			return jobURL(rows[i].job)
 		}
