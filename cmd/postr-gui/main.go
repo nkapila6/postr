@@ -20,6 +20,7 @@ var version = "dev"
 func main() {
 	shot := flag.String("shot", "", "render every page to PNGs in this folder and exit, no window")
 	showVersion := flag.Bool("version", false, "print the version")
+	flag.StringVar(&layout, "layout", layout, "frame: top, rail, side or classic")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("postr-gui", version)

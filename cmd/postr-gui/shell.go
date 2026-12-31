@@ -39,29 +39,43 @@ func app(page *ui.Signal[string], rev *ui.Signal[int], live bool) func() {
 		if live {
 			startLoops(ui.Current(), rev)
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(bg)).Children(func() {
-			sidebar(page, rev, live)
-			ui.ScrollView().Style(s.Grow(1), s.Basis(0)).Children(func() {
-				ui.Column().Style(s.Padding(22, 26, 26, 26), s.Gap(16)).Children(func() {
-					header(page, rev)
-					ui.DynamicOn(func() string { return fmt.Sprint(page.Get(), rev.Get()) }, func(string) {
-						switch page.Peek() {
-						case "home":
-							homePage(page)
-						case "queue":
-							queuePage(rev)
-						case "calendar":
-							calendarPage()
-						case "accounts":
-							accountsPage(rev)
-						case "settings":
-							settingsPage(rev)
-						}
+		switch layout {
+		case "top":
+			topLayout(page, rev, live)
+		case "rail":
+			railLayout(page, rev, live)
+		case "side":
+			sideLayout(page, rev, live)
+		default:
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(bg)).Children(func() {
+				sidebar(page, rev, live)
+				ui.ScrollView().Style(s.Grow(1), s.Basis(0)).Children(func() {
+					ui.Column().Style(s.Padding(22, 26, 26, 26), s.Gap(16)).Children(func() {
+						header(page, rev)
+						pageBody(page, rev)
 					})
 				})
 			})
-		})
+		}
 	}
+}
+
+// pageBody is the current page.
+func pageBody(page *ui.Signal[string], rev *ui.Signal[int]) {
+	ui.DynamicOn(func() string { return fmt.Sprint(page.Get(), rev.Get()) }, func(string) {
+		switch page.Peek() {
+		case "home":
+			homePage(page)
+		case "queue":
+			queuePage(rev)
+		case "calendar":
+			calendarPage()
+		case "accounts":
+			accountsPage(rev)
+		case "settings":
+			settingsPage(rev)
+		}
+	})
 }
 
 var calMonth = ui.NewSignal(time.Now().Format("2006-01"))

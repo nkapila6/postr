@@ -12,6 +12,7 @@ var (
 	panel  = ld("#ffffff", "#15171c")
 	panel2 = ld("#f0efeb", "#1b1e24")
 	tipBg  = ld("#ffffff", "#20242b")
+	sideBg = ld("#ebe9e3", "#08090c")
 	line   = ld("#e4e2dc", "#252830")
 	ink    = ld("#16181d", "#eceef2")
 	sub    = ld("#6b6f7a", "#8d93a1")
