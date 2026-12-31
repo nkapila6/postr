@@ -97,7 +97,7 @@ func draftJobs(store *queue.Store, pick func(*queue.Job) bool) ([]*queue.Job, er
 	busy := goingOut()
 	err := store.Update(func(jobs []*queue.Job) ([]*queue.Job, error) {
 		for _, j := range jobs {
-			if (j.Status == queue.Pending || j.Status == queue.Failed) && j.ID != busy && pick(j) {
+			if (j.Status == queue.Pending || j.Status == queue.Failed || j.Status == queue.Draft) && j.ID != busy && pick(j) {
 				j.ToDraft()
 				changed = append(changed, j)
 			}

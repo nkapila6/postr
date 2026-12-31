@@ -4,7 +4,6 @@ package main
 // together, pausing an account, and undoing the last queue change.
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,54 +17,9 @@ import (
 	"github.com/nkapila6/postr/internal/queue"
 )
 
-// undoRec holds the jobs as they were before the last change: nil means the
-// change created it.
-type undoRec struct {
-	label  string
-	before map[string]*queue.Job
-}
-
-func copyJob(j *queue.Job) *queue.Job {
-	b, _ := json.Marshal(j)
-	var c queue.Job
-	json.Unmarshal(b, &c)
-	return &c
-}
-
-// diffJobs records what a change touched, for undo.
-func diffJobs(label string, before, after []*queue.Job) *undoRec {
-	old := map[string]*queue.Job{}
-	for _, j := range before {
-		old[j.ID] = j
-	}
-	r := &undoRec{label: label, before: map[string]*queue.Job{}}
-	seen := map[string]bool{}
-	for _, j := range after {
-		seen[j.ID] = true
-		o, ok := old[j.ID]
-		if !ok {
-			r.before[j.ID] = nil
-			continue
-		}
-		a, _ := json.Marshal(j)
-		b, _ := json.Marshal(o)
-		if string(a) != string(b) {
-			r.before[j.ID] = copyJob(o)
-		}
-	}
-	for id, o := range old {
-		if !seen[id] {
-			r.before[id] = copyJob(o)
-		}
-	}
-	if len(r.before) == 0 {
-		return nil
-	}
-	return r
-}
-
 // undo puts the touched jobs back. Anything that has been posted since is
-// left alone, so undo can never make a post go out twice.
+// left alone, so undo can never make a post go out twice. YouTube hears
+// about any time that changes back.
 func (m *app) undo() tea.Cmd {
 	r := m.undoLast
 	if r == nil {
@@ -73,34 +27,17 @@ func (m *app) undo() tea.Cmd {
 		return nil
 	}
 	m.undoLast = nil
-	restored, skipped := 0, 0
 	store, err := queue.Open()
+	var restored []*queue.Job
+	var removed, skipped int
 	if err == nil {
-		err = store.Update(func(jobs []*queue.Job) ([]*queue.Job, error) {
-			for id, b := range r.before {
-				i := slices.IndexFunc(jobs, func(j *queue.Job) bool { return j.ID == id })
-				switch {
-				case i >= 0 && jobs[i].Status == queue.Done && (b == nil || b.Status != queue.Done):
-					skipped++ // went out in the meantime
-				case b == nil && i >= 0:
-					jobs = slices.Delete(jobs, i, i+1)
-					restored++
-				case b == nil:
-				case i >= 0:
-					jobs[i] = b
-					restored++
-				default:
-					jobs = append(jobs, b)
-					restored++
-				}
-			}
-			return jobs, nil
-		})
+		restored, removed, skipped, err = store.Undo(r)
 	}
 	if err != nil {
 		return m.fail("Undo", err)
 	}
-	m.flash = fmt.Sprintf("undid %s (%d post(s))", r.label, restored)
+	retimeMoved(restored)
+	m.flash = fmt.Sprintf("undid %s (%d post(s))", r.Label, len(restored)+removed)
 	if skipped > 0 {
 		m.flash += fmt.Sprintf(", %d already went out and were left alone", skipped)
 	}

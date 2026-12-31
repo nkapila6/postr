@@ -666,7 +666,7 @@ func (m *app) queueEdit(done string, fn func(*queue.Store) error) tea.Cmd {
 		return m.fail("Queue", err)
 	}
 	after, _ := store.List()
-	if r := diffJobs(done, before, after); r != nil {
+	if r := queue.Diff(done, before, after); r != nil {
 		m.undoLast = r
 		done += "   ctrl+z undoes"
 	}

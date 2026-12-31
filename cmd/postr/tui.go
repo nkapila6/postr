@@ -156,7 +156,7 @@ type app struct {
 	day        dayView
 	inbox      inboxState
 	detBack    screen // where esc on a detail goes
-	undoLast   *undoRec
+	undoLast   *queue.Undo
 	marked     map[string]bool      // Queue posts picked for a bulk action
 	paused     map[string]time.Time // accounts on hold
 	schedAt    time.Time            // when the scheduler state was last checked
