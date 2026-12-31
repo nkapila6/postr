@@ -21,6 +21,8 @@ const (
 	Pending = "pending"
 	Done    = "done"
 	Failed  = "failed"
+	// Draft: kept for later; the scheduler never posts it (Due wants Pending)
+	Draft = "draft"
 )
 
 type Job struct {
@@ -66,6 +68,19 @@ func NewJob(s *post.Spec) *Job {
 // means you want it posted anyway.
 func (j *Job) Retry() {
 	j.Status, j.Attempts, j.NextTry = Pending, 0, time.Time{}
+	if j.Duplicate {
+		j.Duplicate, j.ForceDupe = false, true
+	}
+}
+
+// ToDraft takes a waiting or failed job off the schedule.
+func (j *Job) ToDraft() {
+	j.Status, j.Attempts, j.NextTry, j.Updated = Draft, 0, time.Time{}, time.Now()
+}
+
+// Schedule puts a job (a draft, say) in line for at.
+func (j *Job) Schedule(at time.Time) {
+	j.Status, j.At, j.Attempts, j.NextTry, j.Updated = Pending, at, 0, time.Time{}, time.Now()
 	if j.Duplicate {
 		j.Duplicate, j.ForceDupe = false, true
 	}

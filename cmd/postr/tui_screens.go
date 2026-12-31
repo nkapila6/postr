@@ -432,6 +432,8 @@ func jobState(j *queue.Job) string {
 	switch {
 	case j.Status == queue.Done:
 		return "posted"
+	case j.Status == queue.Draft:
+		return "draft"
 	case j.Status == queue.Failed && j.Duplicate:
 		return "held"
 	case j.Status == queue.Failed:

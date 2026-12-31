@@ -61,6 +61,8 @@ const usage = `postr - schedule posts to YouTube, Instagram and LinkedIn from th
 
   postr queue [ls] | show|rm|retry ID       Instagram/LinkedIn posts waiting for their time
   postr queue move ID... --by 1d             or --account ig:NAME [--after WHEN] --by -12h
+  postr queue draft ID...                    take posts off the schedule; the scheduler skips drafts
+  postr queue schedule ID... WHEN            put drafts (or any waiting post) at WHEN; YouTube follows
   postr queue pause|resume ig:NAME [--shift] hold an account's posts; --shift pushes them back on resume
   postr doctor                               logins, scheduler, tools, limits and failures at a glance
   postr gui                                  the native window (postr-gui), same queue and logins
@@ -292,13 +294,14 @@ func cmdPost(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("post", flag.ExitOnError)
 	now := fs.Bool("now", false, "ignore \"at\" and publish immediately")
 	dry := fs.Bool("dry-run", false, "validate and show what would be posted")
+	draft := fs.Bool("draft", false, "keep it as a draft: nothing uploads, nothing posts until you schedule it")
 	file := fs.String("f", "", "post spec file")
 	pos := parse(fs, args)
 	if *file == "" && len(pos) > 0 {
 		*file = pos[0]
 	}
 	if *file == "" {
-		return errors.New("usage: postr post FILE [--now] [--dry-run]")
+		return errors.New("usage: postr post FILE [--now] [--dry-run] [--draft]")
 	}
 
 	spec, err := post.Load(*file)
@@ -316,8 +319,16 @@ func cmdPost(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	eng := newEngine(false)
 	j := queue.NewJob(spec)
+	if *draft {
+		j.ToDraft()
+		if err := store.Add(j); err != nil {
+			return err
+		}
+		fmt.Printf("draft %s saved; postr queue schedule %s WHEN when it's ready\n", j.ID, j.ID)
+		return nil
+	}
+	eng := newEngine(false)
 	future := spec.At != nil && time.Until(*spec.At) > time.Minute
 
 	if !future {
@@ -434,6 +445,9 @@ func cmdQueue(args []string) error {
 		sub, args = args[0], args[1:]
 	}
 	if done, err := queueMore(store, sub, args); done {
+		return err
+	}
+	if done, err := queueDrafts(store, sub, args); done {
 		return err
 	}
 	if sub != "ls" && len(args) == 0 {

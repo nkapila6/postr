@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -50,17 +51,23 @@ func parseShift(s string) (time.Duration, error) {
 
 // shiftJobs moves waiting jobs by d. pick decides which.
 func shiftJobs(store *queue.Store, d time.Duration, pick func(*queue.Job) bool) (int, error) {
-	n := 0
+	var moved []*queue.Job
 	err := store.Update(func(jobs []*queue.Job) ([]*queue.Job, error) {
 		for _, j := range jobs {
 			if j.Status == queue.Pending && pick(j) {
 				j.At, j.NextTry, j.Updated = j.At.Add(d), time.Time{}, time.Now()
-				n++
+				moved = append(moved, j)
 			}
 		}
 		return jobs, nil
 	})
-	return n, err
+	if err == nil {
+		// the queue moved; YouTube already holds some of these, so tell it too
+		for _, w := range retimeMoved(moved) {
+			log.Println("warning:", w)
+		}
+	}
+	return len(moved), err
 }
 
 func ofAccount(acct string) func(*queue.Job) bool {
