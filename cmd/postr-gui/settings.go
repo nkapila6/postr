@@ -8,6 +8,7 @@ import (
 var settingNames = map[string]string{
 	"theme": "TUI theme", "charts": "TUI charts", "images": "TUI thumbnails", "notify": "Notifications",
 	"keys": "TUI keys panel", "start": "TUI starts in", "webhook": "Webhook", "every": "Queue check", "tunnels": "Instagram tunnels",
+	"layout": "Window layout",
 }
 
 var setMsg = ui.NewSignal("")

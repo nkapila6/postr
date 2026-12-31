@@ -39,24 +39,27 @@ func app(page *ui.Signal[string], rev *ui.Signal[int], live bool) func() {
 		if live {
 			startLoops(ui.Current(), rev)
 		}
-		switch layout {
-		case "top":
-			topLayout(page, rev, live)
-		case "rail":
-			railLayout(page, rev, live)
-		case "side":
-			sideLayout(page, rev, live)
-		default:
-			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(bg)).Children(func() {
-				sidebar(page, rev, live)
-				ui.ScrollView().Style(s.Grow(1), s.Basis(0)).Children(func() {
-					ui.Column().Style(s.Padding(22, 26, 26, 26), s.Gap(16)).Children(func() {
-						header(page, rev)
-						pageBody(page, rev)
+		// the layout setting can change while the window is open
+		ui.DynamicOn(func() string { rev.Get(); return currentLayout() }, func(l string) {
+			switch l {
+			case "top":
+				topLayout(page, rev, live)
+			case "rail":
+				railLayout(page, rev, live)
+			case "side":
+				sideLayout(page, rev, live)
+			default:
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(bg)).Children(func() {
+					sidebar(page, rev, live)
+					ui.ScrollView().Style(s.Grow(1), s.Basis(0)).Children(func() {
+						ui.Column().Style(s.Padding(22, 26, 26, 26), s.Gap(16)).Children(func() {
+							header(page, rev)
+							pageBody(page, rev)
+						})
 					})
 				})
-			})
-		}
+			}
+		})
 	}
 }
 

@@ -10,9 +10,22 @@ import (
 	"github.com/nkapila6/postr/internal/accounts"
 )
 
-// layout picks the window's frame: "top" (a bar across the top), "rail"
-// (a slim icon strip), "side" (a soft sidebar), or "classic".
-var layout = "classic"
+// layoutFlag is -layout, which beats the layout setting for one run.
+var layoutFlag string
+
+// currentLayout is the window's frame: "sidebar", "top" (a bar across the
+// top), "rail" (a slim icon strip) or "side" (a soft sidebar).
+func currentLayout() string {
+	if layoutFlag != "" {
+		return layoutFlag
+	}
+	for _, st := range get().settings {
+		if st.Key == "layout" {
+			return st.Value
+		}
+	}
+	return "sidebar"
+}
 
 func navCount(id string) string {
 	d := get()

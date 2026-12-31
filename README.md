@@ -150,7 +150,7 @@ The charts answer back: hover a day, a slice or a point for its numbers, click a
 
 ### Layouts
 
-Three frames to try, picked with `-layout`: `postr gui -layout top`, `rail` or `side` (no flag is the sidebar in the shots above).
+Pick the window's frame in Settings (window or TUI), or with `postr config set layout top` (`sidebar`, `top`, `rail` or `side`; `POSTR_LAYOUT` works too). An open window switches as soon as it changes. `postr gui -layout rail` tries one for a single run without saving it.
 
 **top**: tabs and the scheduler's status in a bar across the top, the dashboard full width.
 

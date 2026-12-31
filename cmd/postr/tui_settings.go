@@ -100,6 +100,8 @@ func (m *app) applySetting(key, v string) tea.Cmd {
 		m.showKeys = v == "shown"
 	case "start":
 		m.flash += ", from the next time postr opens. D switches now"
+	case "layout":
+		m.flash += ", the window (postr gui) switches to it"
 	case "every":
 		// one restart when you're done picking, not one per step
 		if ok, known := m.scheduler(); known && ok {
